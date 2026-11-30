@@ -1,0 +1,24 @@
+{
+  "name": "gully-greening-planner",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "沟床砾石湿土铺展与湿度遮罩绿化布置工具 (SolidJS + Fabric.js)",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "fabric": "^6.4.3",
+    "solid-js": "^1.9.3"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5",
+    "vite-plugin-solid": "^2.11.0"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true
+  }
+}
