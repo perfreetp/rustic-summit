@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>雨林林下光斑模拟 · PixiJS</title>
+<style>
+  :root{
+    --bg:#0d130f; --panel:#141d16; --line:#26352a; --fg:#dce8dd; --dim:#8fa696;
+    --accent:#9be564; --amber:#ffb84d; --cyan:#4dd6ff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{background:var(--bg);color:var(--fg);font:13px/1.5 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;overflow:hidden}
+  #app{display:flex;flex-direction:column;height:100%}
+  header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+  header h1{font-size:15px;margin:0;font-weight:600;letter-spacing:.5px;white-space:nowrap}
+  header h1 small{color:var(--dim);font-weight:400;margin-left:8px}
+  .ctl{display:flex;align-items:center;gap:8px}
+  #playBtn{background:var(--accent);color:#10220a;border:none;border-radius:6px;padding:5px 14px;font-weight:700;cursor:pointer;font-size:13px}
+  #playBtn:hover{filter:brightness(1.1)}
+  input[type=range]{width:min(38vw,340px);accent-color:var(--accent);cursor:pointer}
+  .readout{color:var(--dim);white-space:nowrap}
+  .readout b{color:var(--fg);font-weight:600}
+  #timeLabel{color:var(--accent);font-weight:700;font-variant-numeric:tabular-nums;min-width:52px;display:inline-block}
+  main{flex:1;display:flex;min-height:0}
+  #stageWrap{position:relative;flex:1;min-width:340px;padding:8px}
+  #pixi-host{width:100%;height:100%;border-radius:10px;overflow:hidden;background:#0a100c}
+  #pixi-host canvas{display:block;width:100%!important;height:100%!important;cursor:crosshair}
+  .chip{position:absolute;left:18px;background:rgba(10,18,12,.78);border:1px solid var(--line);color:var(--dim);
+    padding:2px 10px;border-radius:999px;font-size:11px;pointer-events:none;z-index:2}
+  .chip b{color:var(--fg);font-weight:600}
+  aside{width:330px;flex-shrink:0;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:10px;background:var(--panel);border-left:1px solid var(--line)}
+  .card{background:#101813;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .card h3{margin:0 0 8px;font-size:13px;display:flex;align-items:center;gap:8px}
+  .dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+  .kv{display:grid;grid-template-columns:1fr auto;row-gap:3px;column-gap:8px;font-size:12px}
+  .kv span{color:var(--dim)} .kv b{font-weight:600;font-variant-numeric:tabular-nums}
+  .status{padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700}
+  .status.lit{background:#2e4a1c;color:#bff08a}
+  .status.shade{background:#232d25;color:#93a799}
+  #dayChart{width:100%;height:110px;display:block}
+  .legend{display:flex;gap:14px;font-size:11px;color:var(--dim);margin-top:4px}
+  .formula{font-size:11.5px;color:var(--dim);line-height:1.7}
+  .formula code{color:var(--accent);background:#0c140e;padding:1px 5px;border-radius:4px}
+  #spotTip{position:absolute;z-index:5;display:none;max-width:250px;background:rgba(12,20,14,.95);border:1px solid #4a6b45;
+    border-radius:10px;padding:10px 12px;pointer-events:none;box-shadow:0 8px 28px rgba(0,0,0,.55);font-size:12px}
+  #spotTip h4{margin:0 0 6px;font-size:12.5px;color:var(--accent)}
+  #spotTip .kv{grid-template-columns:1fr auto}
+  .hint{font-size:11px;color:var(--dim)}
+  @media (max-width:980px){
+    body{overflow:auto}
+    main{flex-direction:column}
+    #stageWrap{height:62vh}
+    aside{width:100%;border-left:none;border-top:1px solid var(--line)}
+  }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/pixi.js@7.4.0/dist/pixi.min.js"></script>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>雨林林下光斑模拟<small>冠层平面 z=20 m · 赤道附近 (φ=0°, δ=15°)</small></h1>
+    <div class="ctl">
+      <button id="playBtn">▶ 播放</button>
+      <input id="timeSlider" type="range" min="300" max="1140" step="1" value="600">
+      <span class="readout"><b id="timeLabel">10:00</b> 太阳时</span>
+    </div>
+    <div class="readout">高度角 <b id="altLabel">–</b></div>
+    <div class="readout">方位角 <b id="azLabel">–</b></div>
+    <div class="readout">裸地直射 <b id="beamLabel">–</b> μmol·m⁻²·s⁻¹</div>
+  </header>
+  <main>
+    <div id="stageWrap">
+      <div id="pixi-host"></div>
+      <div class="chip" id="chipTop" style="top:16px">冠层俯视图 · <b>z = 20 m</b>（不规则多边形为树冠孔隙）</div>
+      <div class="chip" id="chipBottom" style="bottom:16px">苔藓地面 · <b>z = 0 m</b>（颜色按实时光照强度插值，非贴图切换）</div>
+      <div id="spotTip"></div>
+    </div>
+    <aside>
+      <div class="card" id="cardA"></div>
+      <div class="card" id="cardB"></div>
+      <div class="card">
+        <h3>全天 PPFD 过程曲线</h3>
+        <canvas id="dayChart" width="600" height="220"></canvas>
+        <div class="legend">
+          <span><i class="dot" style="background:var(--amber)"></i> A 密林下</span>
+          <span><i class="dot" style="background:var(--cyan)"></i> B 林隙旁</span>
+          <span>虚线为光斑判定阈值</span>
+        </div>
+      </div>
+      <div class="card formula">
+        <h3>几何与光学模型</h3>
+        太阳单位向量（东 E、北 N、上 U）由时角 h、纬度 φ、赤纬 δ 解析求得；
+        冠层平面与地面平行，光斑为孔隙的等形平行投影，地面偏移
+        <code>d = H / tan α</code>，方向为方位角反向。<br>
+        直射光 Beer–Lambert 衰减：<code>I = I₀·exp(−τ/sin α)</code>，
+        τ=0.35，I₀=2100；林下散射底值 12 μmol·m⁻²·s⁻¹，孔隙透射率 0.9。<br>
+        <span class="hint">点击地面上的任意光斑可查看该点当前强度与今日受光时长。</span>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<script>
+'use strict';
+/* ================= 常量与工具 ================= */
+const WORLD_W = 48, WORLD_D = 26;          // 地面范围 m（东向 x，北向 y）
+const H_CANOPY = 20;                        // 冠层平面高度 m
+const LAT = 0 * Math.PI / 180;             // 纬度
+const DEC = 15 * Math.PI / 180;            // 太阳赤纬
+const TAU = 0.35;                          // 大气光学厚度
+const PPFD_TOP = 2100;                     // 大气上界 PPFD
+const GAP_TR = 0.9;                        // 孔隙透射率
+const AMBIENT = 12;                        // 林下散射底值
+const LIT_THRESHOLD = 60;                  // 光斑判定阈值
+const T0 = 300, T1 = 1140;                 // 模拟时段 5:00–19:00（分钟）
+const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+const fmt = n => n.toLocaleString('zh-CN',{maximumFractionDigits:1});
+
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);
+  t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function hash2(i,j){const s=Math.sin(i*127.1+j*311.7)*43758.5453;return s-Math.floor(s);}
+function hhmm(m){m=Math.round(m);return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');}
+function compass(azDeg){const dirs=['北','东北','东','东南','南','西南','西','西北'];
+  return dirs[Math.round(azDeg/45)%8]+'风';}
+function azText(azRad){const d=azRad*R2D;return (d===360?0:d).toFixed(1);}
+
+function polygonArea(pts){let s=0;for(let i=0,n=pts.length;i<n;i++){const[a,b]=pts[i],[c,d]=pts[(i+1)%n];s+=a*d-c*b;}return Math.abs(s)/2;}
+function pointInPoly(px,py,pts){let inside=false;for(let i=0,j=pts.length-1;i<pts.length;j=i++){
+  const[xi,yi]=pts[i],[xj,yj]=pts[j];
+  if(((yi>py)!==(yj>py))&&(px<(xj-xi)*(py-yi)/(yj-yi)+xi))inside=!inside;}return inside;}
+
+/* ================= 冠层孔隙（不规则多边形） ================= */
+const rng = mulberry32(20260612);
+function makeGap(cx,cy,r,rxRatio){
+  const n=9+Math.floor(rng()*4), pts=[];
+  for(let i=0;i<n;i++){
+    const ang=i/n*Math.PI*2+(rng()-0.5)*0.22;
+    const rad=r*(0.72+rng()*0.55);
+    pts.push([cx+Math.cos(ang)*rad*rxRatio, cy+Math.sin(ang)*rad]);
+  }
+  return {cx,cy,r,pts};
+}
+const gapSpecs=[ // cx, cy, 特征半径, 椭圆比
+  [12,14,3.4,1.15],[24,8.5,2.3,0.9],[33.5,15.5,4.2,1.05],[20,20.5,1.7,1.2],
+  [40.5,7,2.3,0.85],[7.5,22.5,1.6,1.0],[28,22,1.5,0.9]
+];
+const gaps=gapSpecs.map((s,id)=>{const g=makeGap(...s);g.id='G'+(id+1);return g;});
+
+const OBS=[
+  {id:'A',name:'密林下观测点',x:2.5, y:2.5, color:0xffb84d, css:'#ffb84d'},
+  {id:'B',name:'林隙旁观测点',x:34,  y:13.5,color:0x4dd6ff, css:'#4dd6ff'}
+];
+
+/* ================= 太阳几何 ================= */
+function sunAt(minute){
+  const h=(minute-720)*0.25*D2R;                 // 时角（rad）
+  const sd=Math.sin(DEC),cd=Math.cos(DEC),sl=Math.sin(LAT),cl=Math.cos(LAT);
+  const E=-cd*Math.sin(h);                       // 东向分量
+  const N=cl*sd-sl*cd*Math.cos(h);               // 北向分量
+  const U=sl*sd+cl*cd*Math.cos(h);               // 天顶分量
+  const alt=Math.asin(clamp(U,-1,1));
+  let az=Math.atan2(E,N); if(az<0||Object.is(az,-0))az+=Math.PI*2; // 北=0°，东=90°
+  return {alt,az,E,N,U};
+}
+function beamPPFD(alt){return alt<=0?0:PPFD_TOP*Math.exp(-TAU/Math.sin(alt));}
+
+function projectGap(gap,sun){
+  if(sun.alt<=2*D2R)return null;
+  const d=H_CANOPY/Math.tan(sun.alt);
+  const ox=-Math.sin(sun.az)*d, oy=-Math.cos(sun.az)*d;
+  const pts=gap.pts.map(p=>[p[0]+ox,p[1]+oy]);
+  return {gap,pts,area:polygonArea(pts),ox,oy,d};
+}
+function buildScene(t){
+  const sun=sunAt(t), beam=beamPPFD(sun.alt);
+  const polys=gaps.map(g=>projectGap(g,sun)).filter(Boolean);
+  return {sun,beam,polys};
+}
+function intensityAt(x,y,scene){
+  let I=AMBIENT;
+  for(const p of scene.polys)
+    if(pointInPoly(x,y,p.pts)) I=Math.max(I,AMBIENT+scene.beam*GAP_TR);
+  return I;
+}
+
+/* ================= 全天扫描：观测点统计 ================= */
+function scanSeries(pt){
+  const Is=[], areas=[];
+  for(let t=T0;t<=T1;t++){
+    const sc=buildSceneAtCached(t);
+    Is.push(intensityAt(pt.x,pt.y,sc));
+    let a=0; for(const p of sc.polys) if(pointInPoly(pt.x,pt.y,p.pts)) a+=p.area;
+    areas.push(a);
+  }
+  // 连续受光段
+  const runs=[], idx=t=>T0+t;
+  let start=-1;
+  Is.forEach((I,i)=>{
+    const lit=I>LIT_THRESHOLD;
+    if(lit&&start<0)start=i;
+    if(!lit&&start>=0){runs.push([start,i-1]);start=-1;}
+  });
+  if(start>=0)runs.push([start,Is.length-1]);
+  const litIdx=Is.map((I,i)=>I>LIT_THRESHOLD?i:-1).filter(i=>i>=0);
+  const litMin=litIdx.length;
+  const areaSum=litIdx.reduce((s,i)=>s+areas[i],0);
+  const dli=Is.reduce((s,I)=>s+I*60/1e6,0);       // mol·m⁻²·d⁻¹
+  return {
+    Is,areas,runs,
+    count:runs.length,
+    litMin,
+    longest:runs.reduce((m,r)=>Math.max(m,r[1]-r[0]+1),0),
+    avgArea:litMin?areaSum/litMin:0,
+    areaTime:areaSum/60,                           // m²·h
+    dli
+  };
+}
+const _cache=new Map();
+function buildSceneAtCached(t){if(!_cache.has(t))_cache.set(t,buildScene(t));return _cache.get(t);}
+OBS.forEach(pt=>pt.day=scanSeries(pt));
+
+/* ================= PixiJS 初始化 ================= */
+const host=document.getElementById('pixi-host');
+let app, layout;
+const layers={};
+try{
+  app=new PIXI.Application({width:800,height:900,antialias:true,backgroundAlpha:true,
+    resolution:Math.min(window.devicePixelRatio||1,2),autoDensity:true});
+}catch(err){
+  host.innerHTML='<p style="color:#f66;padding:20px">WebGL 初始化失败：'+err.message+'</p>';
+  throw err;
+}
+host.appendChild(app.view);
+
+const gridCanvas=document.createElement('canvas');
+const gridTex=PIXI.Texture.from(gridCanvas);
+gridTex.baseTexture.scaleMode=PIXI.SCALE_MODES.LINEAR;
+const gridSprite=new PIXI.Sprite(gridTex);
+
+function makeLayer(blend){const c=new PIXI.Container();if(blend)c.blendMode=blend;app.stage.addChild(c);return c;}
+layers.canopyBg = makeLayer();
+layers.gap      = makeLayer();
+layers.arrow    = makeLayer();
+layers.divider  = makeLayer();
+layers.groundGrid= makeLayer();
+layers.groundGrid.addChild(gridSprite);
+layers.fleck    = makeLayer(PIXI.BLEND_MODES.ADD);
+layers.fleck.filters=[new PIXI.BlurFilter(3.5)];
+layers.marker   = makeLayer();
+const fleckMask=new PIXI.Graphics(); layers.fleck.addChild(fleckMask); layers.fleck.mask=fleckMask;
+
+/* 世界坐标 → 面板像素 */
+function w2s(x,y,rect){
+  return [rect.x+(x/WORLD_W)*rect.w, rect.y+(1-y/WORLD_D)*rect.h];
+}
+function screenToWorld(px,py,rect){
+  return [(px-rect.x)/rect.w*WORLD_W, (1-(py-rect.y)/rect.h)*WORLD_D];
+}
+
+function doLayout(){
+  const w=host.clientWidth, h=host.clientHeight;
+  app.renderer.resize(w,h);
+  const pad=10;
+  const canopy={x:pad,y:pad,w:w-pad*2,h:h*0.42-pad};
+  const ground={x:pad,y:h*0.50,w:w-pad*2,h:h*0.50-pad};
+  layout={w,h,canopy,ground};
+  document.getElementById('chipTop').style.top=(canopy.y+6)+'px';
+  document.getElementById('chipBottom').style.bottom=(h-ground.y-ground.h+6)+'px';
+  drawCanopyFoliage();
+  drawDivider();
+  sizeGrid();
+  buildMarkers();
+  fleckMask.clear().beginFill(0xffffff).drawRect(ground.x,ground.y,ground.w,ground.h).endFill();
+}
+
+/* 冠层静态植被背景 */
+function drawCanopyFoliage(){
+  const g=layers.canopyBg; g.clear();
+  const{canopy}=layout;
+  g.beginFill(0x12291a).drawRect(canopy.x,canopy.y,canopy.w,canopy.h).endFill();
+  const fr=mulberry32(77);
+  const greens=[0x173821,0x1c4428,0x21502f,0x275c37,0x0f2417];
+  for(let i=0;i<150;i++){
+    const r=16+fr()*34;
+    const x=canopy.x+fr()*canopy.w, y=canopy.y+fr()*canopy.h;
+    g.beginFill(greens[Math.floor(fr()*greens.length)],0.55).drawCircle(x,y,r).endFill();
+  }
+  g.lineStyle(1,0x35523c,0.6).drawRect(canopy.x,canopy.y,canopy.w,canopy.h);
+}
+function drawDivider(){
+  const g=layers.divider; g.clear(); g.removeChildren();
+  const{w,h,canopy,ground}=layout;
+  const y0=canopy.y+canopy.h+8, y1=ground.y-8;
+  g.beginFill(0x0a100c).drawRect(0,y0,w,y1-y0).endFill();
+  g.lineStyle(1,0x2c3f31,0.9).moveTo(12,(y0+y1)/2).lineTo(w-12,(y0+y1)/2);
+  const t=new PIXI.Text('— 光线沿太阳方向平行投射，面板共用同一水平坐标系 —',
+    {fontSize:11,fill:0x6f8a78,align:'center'});
+  t.anchor.set(0.5); t.x=w/2; t.y=(y0+y1)/2-9; g.addChild(t);
+}
+
+/* 苔藓网格（逐格光照 → 颜色插值） */
+const GRID_COLS=120;
+let gridCtx,gridRows;
+function sizeGrid(){
+  gridRows=Math.round(GRID_COLS*layout.ground.h/layout.ground.w);
+  gridCanvas.width=GRID_COLS; gridCanvas.height=gridRows;
+  gridCtx=gridCanvas.getContext('2d');
+  gridSprite.x=layout.ground.x; gridSprite.y=layout.ground.y;
+  gridSprite.width=layout.ground.w; gridSprite.height=layout.ground.h;
+}
+const C_DARK=[13,37,21], C_BRIGHT=[150,224,102];
+function updateGrid(scene){
+  const img=gridCtx.createImageData(GRID_COLS,gridRows);
+  const data=img.data;
+  const direct=scene.beam*GAP_TR;
+  let k=0;
+  for(let j=0;j<gridRows;j++){
+    const wy=(1-(j+0.5)/gridRows)*WORLD_D;
+    for(let i=0;i<GRID_COLS;i++){
+      const wx=((i+0.5)/GRID_COLS)*WORLD_W;
+      let I=AMBIENT;
+      for(const p of scene.polys)
+        if(pointInPoly(wx,wy,p.pts)){I=AMBIENT+direct;break;}
+      let t=Math.pow(clamp((I-6)/1350,0,1),0.8);
+      t+= (hash2(i,j)-0.5)*0.055 + (0.5+0.5*Math.sin(i*0.33)*Math.sin(j*0.41))*0.03;
+      t=clamp(t,0,1);
+      data[k++]  =C_DARK[0]+(C_BRIGHT[0]-C_DARK[0])*t;
+      data[k++]  =C_DARK[1]+(C_BRIGHT[1]-C_DARK[1])*t;
+      data[k++]  =C_DARK[2]+(C_BRIGHT[2]-C_DARK[2])*t;
+      data[k++]  =255;
+    }
+  }
+  gridCtx.putImageData(img,0,0);
+  gridTex.baseTexture.update();
+}
+
+/* 冠层孔隙 + 投影指示箭头 */
+function drawCanopy(scene){
+  const g=layers.gap; g.clear(); g.removeChildren();
+  const ar=layers.arrow; ar.clear(); ar.removeChildren();
+  const{canopy}=layout, {sun}=scene;
+  // 孔隙
+  for(const gap of gaps){
+    const flat=[]; for(const p of gap.pts){const[px,py]=w2s(p[0],p[1],canopy);flat.push(px,py);}
+    g.beginFill(0xb6dd82,0.95).lineStyle(1.5,0xecffd0,0.9).drawPolygon(flat).endFill();
+    const[cx,cy]=w2s(gap.cx,gap.cy,canopy);
+    g.beginFill(0x23401f).drawCircle(cx,cy,2.5).endFill();
+    const lab=new PIXI.Text(gap.id,{fontSize:10,fill:0x1c3315});
+    lab.anchor.set(0.5); lab.x=cx; lab.y=cy; g.addChild(lab);
+  }
+  // 每个孔隙的投影方向箭头（显示长度按真实偏移裁剪）
+  if(sun.alt>2*D2R){
+    const dReal=H_CANOPY/Math.tan(sun.alt);
+    const dShow=Math.min(dReal,9);
+    const ux=-Math.sin(sun.az), uy=-Math.cos(sun.az);
+    ar.lineStyle(1.5,0xffe08a,0.85);
+    for(const gap of gaps){
+      const[x0,y0]=w2s(gap.cx,gap.cy,canopy);
+      const[x1,y1]=w2s(gap.cx+ux*dShow,gap.cy+uy*dShow,canopy);
+      ar.moveTo(x0,y0).lineTo(x1,y1);
+      const ang=Math.atan2(y1-y0,x1-x0);
+      ar.beginFill(0xffe08a,0.9).moveTo(x1,y1)
+        .lineTo(x1-7*Math.cos(ang-0.45),y1-7*Math.sin(ang-0.45))
+        .lineTo(x1-7*Math.cos(ang+0.45),y1-7*Math.sin(ang+0.45))
+        .closePath().endFill();
+    }
+  }
+  // 太阳罗盘
+  const r=26, cx=canopy.x+canopy.w-46, cy=canopy.y+42;
+  ar.lineStyle(1.5,0x6f8a78,0.9).beginFill(0x0d1710,0.72).drawCircle(cx,cy,r).endFill();
+  const nt=new PIXI.Text('N',{fontSize:10,fill:0xcfe0d2});nt.anchor.set(0.5,1);nt.x=cx;nt.y=cy-r+2;ar.addChild(nt);
+  if(sun.alt>0){
+    const sx=cx+r*0.72*Math.sin(sun.az), sy=cy-r*0.72*Math.cos(sun.az);
+    ar.beginFill(0xffd45e).drawCircle(sx,sy,4.5).endFill();
+    ar.lineStyle(1,0xffd45e,0.7).moveTo(cx,cy).lineTo(sx,sy);
+  }
+}
+
+/* 地面光斑 */
+function drawFlecks(scene){
+  const g=layers.fleck; g.removeChildren(); g.addChild(fleckMask);
+  const{ground}=layout;
+  const factor=clamp(scene.beam/1400,0.15,1);
+  for(const p of scene.polys){
+    const flat=[]; for(const q of p.pts){const[px,py]=w2s(q[0],q[1],ground);flat.push(px,py);}
+    const gg=new PIXI.Graphics();
+    gg.beginFill(0xfff3bc,0.30*factor).lineStyle(1.5,0xfff6cf,0.55*factor).drawPolygon(flat).endFill();
+    g.addChild(gg);
+  }
+}
+
+/* 观测点标记（两个面板各一份） */
+function buildMarkers(){
+  const m=layers.marker; m.removeChildren();
+  for(const rectName of['canopy','ground']){
+    const rect=layout[rectName];
+    for(const pt of OBS){
+      const[x,y]=w2s(pt.x,pt.y,rect);
+      const c=new PIXI.Container();
+      const ring=new PIXI.Graphics();
+      ring.beginFill(pt.color,0.95).lineStyle(2,0xffffff,0.9).drawCircle(0,0,7).endFill();
+      c.addChild(ring);
+      const t=new PIXI.Text(pt.id,{fontSize:11,fontWeight:'700',fill:0x10220a});
+      t.anchor.set(0.5); t.y=0.5; c.addChild(t);
+      c.x=x; c.y=y; m.addChild(c);
+    }
+    // 指北针
+    const nx=rect.x+26, ny=rect.y+rect.h-24;
+    const n=new PIXI.Graphics();
+    n.lineStyle(1,0x89a28f,0.8).moveTo(nx,ny+8).lineTo(nx,ny-8)
+     .beginFill(0xcfe0d2).moveTo(nx,ny-8).lineTo(nx-3.5,ny-2).lineTo(nx+3.5,ny-2).closePath();
+    m.addChild(n);
+  }
+}
+
+/* ================= DOM 读数 ================= */
+const $=id=>document.getElementById(id);
+const slider=$('timeSlider'), timeLabel=$('timeLabel');
+let timeMin=600, playing=false, tipData=null;
+
+function renderCards(){
+  for(const pt of OBS){
+    const el=$('card'+pt.id), d=pt.day;
+    el.innerHTML=`<h3><span class="dot" style="background:${pt.css}"></span>${pt.name}（${pt.id}）
+        <span class="status shade" id="status${pt.id}" style="margin-left:auto">–</span></h3>
+      <div class="kv">
+        <span>当前光照 PPFD</span><b id="ppfd${pt.id}">–</b>
+        <span>当前状态</span><b id="state${pt.id}">–</b>
+        <span>光斑经过次数</span><b>${d.count} 次</b>
+        <span>累计受光时长</span><b>${d.litMin} 分钟（最长连续 ${d.longest} 分钟）</b>
+        <span>经过时光斑平均面积</span><b>${fmt(d.avgArea)} m²</b>
+        <span>面积·时间积分</span><b>${fmt(d.areaTime)} m²·h</b>
+        <span>日光积分量 DLI</span><b>${fmt(d.dli)} mol·m⁻²·d⁻¹</b>
+      </div>`;
+  }
+}
+renderCards();
+
+function updateReadouts(scene){
+  const{sun,beam}=scene;
+  timeLabel.textContent=hhmm(timeMin);
+  if(sun.alt>0){
+    $('altLabel').textContent=(sun.alt*R2D).toFixed(1)+'°';
+    $('azLabel').textContent=azText(sun.az)+'°（'+compass(sun.az*R2D)+'）';
+    $('beamLabel').textContent=fmt(beam);
+  }else{
+    $('altLabel').textContent='地平线以下';
+    $('azLabel').textContent='—';
+    $('beamLabel').textContent='0';
+  }
+  for(const pt of OBS){
+    const I=intensityAt(pt.x,pt.y,scene), lit=I>LIT_THRESHOLD;
+    const st=$('status'+pt.id);
+    st.textContent=lit?'光斑中':'阴影中';
+    st.className='status '+(lit?'lit':'shade');
+    $('ppfd'+pt.id).textContent=fmt(I)+' μmol·m⁻²·s⁻¹';
+    $('state'+pt.id).textContent=lit?'受直射光':'仅散射光';
+  }
+}
+
+/* 全天曲线 */
+const chart=$('dayChart'), cctx=chart.getContext('2d');
+function drawChart(cursor){
+  const w=chart.width, h=chart.height, padL=34,padR=8,padT=10,padB=20;
+  cctx.clearRect(0,0,w,h);
+  const X=t=>padL+(t-T0)/(T1-T0)*(w-padL-padR);
+  const Y=v=>h-padB-clamp(v/1400,0,1)*(h-padT-padB);
+  cctx.strokeStyle='#2a3a2f'; cctx.fillStyle='#7d9485'; cctx.lineWidth=1; cctx.font='10px sans-serif';
+  for(let v=0;v<=1400;v+=350){
+    cctx.beginPath().moveTo(padL,Y(v)).lineTo(w-padR,Y(v)).stroke();
+    cctx.fillText(v,4,Y(v)+3);
+  }
+  for(const t of[360,600,720,840,1080]){
+    cctx.fillText(hhmm(t),X(t)-12,h-6);
+  }
+  cctx.setLineDash([4,4]); cctx.strokeStyle='#5a7361';
+  cctx.beginPath().moveTo(padL,Y(LIT_THRESHOLD)).lineTo(w-padR,Y(LIT_THRESHOLD)).stroke();
+  cctx.setLineDash([]);
+  for(const pt of OBS){
+    cctx.strokeStyle=pt.css; cctx.lineWidth=1.8; cctx.beginPath();
+    pt.day.Is.forEach((I,i)=>{const t=T0+i,x=X(t),y=Y(I);i?cctx.lineTo(x,y):cctx.moveTo(x,y);});
+    cctx.stroke();
+  }
+  const cx=X(cursor);
+  cctx.strokeStyle='#dce8dd'; cctx.lineWidth=1;
+  cctx.beginPath().moveTo(cx,padT).lineTo(cx,h-padB).stroke();
+  for(const pt of OBS){
+    const i=clamp(Math.round(cursor-T0),0,pt.day.Is.length-1);
+    cctx.fillStyle=pt.css; cctx.beginPath().arc(cx,Y(pt.day.Is[i]),3.2,0,7).fill();
+  }
+}
+
+/* 点击光斑 */
+const tip=$('spotTip');
+app.view.addEventListener('pointerdown',e=>{
+  const rect=app.view.getBoundingClientRect();
+  const px=e.clientX-rect.left, py=e.clientY-rect.top;
+  const g=layout.ground;
+  if(px<g.x||px>g.x+g.w||py<g.y||py>g.y+g.h){tip.style.display='none';tipData=null;return;}
+  const[wx,wy]=screenToWorld(px,py,g);
+  const sc=buildSceneAtCached(Math.round(timeMin));
+  let hit=null;
+  for(const p of sc.polys) if(pointInPoly(wx,wy,p.pts)){hit=p;break;}
+  if(!hit){tip.style.display='none';tipData=null;return;}
+  // 对该孔隙扫描全天此点受光情况
+  let litMin=0,runs=0,longest=0,cur=0;
+  for(let t=T0;t<=T1;t++){
+    const s=buildSceneAtCached(t);
+    const poly=s.polys.find(p=>p.gap.id===hit.gap.id);
+    const on=poly&&pointInPoly(wx,wy,poly.pts);
+    if(on){
+      litMin++;
+      if(cur===0){runs++;cur=1;}
+      longest=Math.max(longest,cur);
+      cur++;
+    }else cur=0;
+  }
+  tipData={wx,wy,gapId:hit.gap.id};
+  tip.innerHTML=`<h4>光斑 ${hit.gap.id} · 地面点 (${wx.toFixed(1)}, ${wy.toFixed(1)}) m</h4>
+    <div class="kv">
+      <span>当前光照强度</span><b>${fmt(intensityAt(wx,wy,sc))} μmol·m⁻²·s⁻¹</b>
+      <span>当前光斑面积</span><b>${fmt(hit.area)} m²</b>
+      <span>太阳高度角 / 方位角</span><b>${(sc.sun.alt*R2D).toFixed(1)}° / ${azText(sc.sun.az)}°</b>
+      <span>今日该点受光次数</span><b>${runs} 次</b>
+      <span>累计受光时长</span><b>${litMin} 分钟</b>
+      <span>最长连续受光</span><b>${longest} 分钟</b>
+    </div>`;
+  tip.style.display='block';
+  const wrap=$('stageWrap').getBoundingClientRect();
+  let left=px+14, top=py+14;
+  if(left+250>wrap.width)left=px-260;
+  tip.style.left=left+'px'; tip.style.top=top+'px';
+});
+
+/* ================= 主渲染 ================= */
+function renderScene(){
+  const t=Math.round(timeMin);
+  const scene=buildSceneAtCached(t);
+  drawCanopy(scene);
+  drawFlecks(scene);
+  updateGrid(scene);
+  updateReadouts(scene);
+  drawChart(t);
+  if(tipData){ // 弹窗读数随时间同步
+    const sc=scene;
+    tip.querySelector('.kv').children[1].innerHTML=
+      fmt(intensityAt(tipData.wx,tipData.wy,sc))+' μmol·m⁻²·s⁻¹';
+    if(sc.sun.alt<=0) tip.style.display='none';
+  }
+}
+
+/* ================= 时间轴与播放 ================= */
+slider.addEventListener('input',()=>{timeMin=+slider.value;renderScene();});
+const playBtn=$('playBtn');
+playBtn.addEventListener('click',()=>{
+  playing=!playing;
+  playBtn.textContent=playing?'⏸ 暂停':'▶ 播放';
+  if(playing&&timeMin>=T1)timeMin=T0;
+});
+const SPEED=8; // 模拟分钟 / 秒
+app.ticker.add(delta=>{
+  if(!playing)return;
+  timeMin+=delta/60*SPEED;
+  if(timeMin>=T1){timeMin=T1;playing=false;playBtn.textContent='▶ 播放';}
+  slider.value=Math.round(timeMin);
+  renderScene();
+});
+
+new ResizeObserver(()=>{doLayout();renderScene();}).observe(host);
+doLayout();
+renderScene();
+</script>
+</body>
+</html>
