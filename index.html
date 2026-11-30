@@ -1,0 +1,737 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>舞台爆点烟尘 · 追光遮挡演示</title>
+<style>
+  :root{
+    --bg:#0b0e14; --panel:#12161f; --panel2:#0f131b; --line:#232a38;
+    --fg:#e6ebf5; --dim:#8b95a7; --accent:#7ae0ff; --warn:#ffb454;
+    --c-a:#ff7a4d; --c-b:#ffd166; --c-c:#7ae0ff;
+  }
+  @media (prefers-color-scheme: dark){ :root{ color-scheme: dark } }
+  *{ box-sizing:border-box; }
+  html,body{ height:100%; margin:0; }
+  body{
+    background:var(--bg); color:var(--fg);
+    font:13px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    display:flex; flex-direction:column; overflow:hidden;
+  }
+  #app{ flex:1; display:flex; min-height:0; }
+  #stage{ position:relative; flex:1; min-width:0; }
+  #stage canvas{ display:block; width:100%; height:100%; }
+  #hint{
+    position:absolute; left:14px; top:12px; pointer-events:none;
+    color:var(--dim); font-size:12px; background:rgba(10,13,19,.62);
+    border:1px solid var(--line); border-radius:8px; padding:8px 11px; max-width:340px;
+  }
+  #hint b{ color:var(--fg); font-weight:600; }
+  #soloTag{
+    position:absolute; left:14px; top:64px; display:none;
+    background:rgba(255,180,84,.14); border:1px solid var(--warn);
+    color:var(--warn); border-radius:8px; padding:7px 12px; font-size:12px;
+  }
+  #soloTag button{
+    margin-left:10px; background:transparent; border:1px solid var(--warn);
+    color:var(--warn); border-radius:5px; padding:1px 8px; cursor:pointer; font-size:12px;
+  }
+  /* ---------- 右侧读数面板 ---------- */
+  #panel{
+    width:308px; flex:none; background:var(--panel); border-left:1px solid var(--line);
+    padding:16px 16px 12px; overflow-y:auto; display:flex; flex-direction:column; gap:14px;
+  }
+  #panel h1{ font-size:14px; margin:0 0 2px; letter-spacing:.5px; }
+  #panel .sub{ color:var(--dim); font-size:11.5px; margin:0; }
+  .big{
+    background:var(--panel2); border:1px solid var(--line); border-radius:12px;
+    padding:14px 14px 12px; text-align:center;
+  }
+  .big .label{ color:var(--dim); font-size:12px; }
+  .big .val{ font-size:34px; font-weight:700; font-variant-numeric:tabular-nums; margin-top:2px; }
+  .big .val.low{ color:var(--warn); }
+  .grid2{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .cell{
+    background:var(--panel2); border:1px solid var(--line); border-radius:10px;
+    padding:9px 10px;
+  }
+  .cell .k{ color:var(--dim); font-size:11px; }
+  .cell .v{ font-size:18px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .src{
+    background:var(--panel2); border:1px solid var(--line); border-radius:10px;
+    padding:10px 11px; cursor:pointer; transition:border-color .15s, background .15s;
+  }
+  .src:hover{ border-color:#3a4459; }
+  .src.sel{ border-color:var(--warn); background:rgba(255,180,84,.07); }
+  .src .row1{ display:flex; align-items:center; gap:8px; font-weight:600; }
+  .dot{ width:10px; height:10px; border-radius:50%; flex:none; }
+  .src .meta{ display:flex; justify-content:space-between; color:var(--dim); font-size:11.5px; margin-top:5px; }
+  .bar{ height:5px; border-radius:3px; background:#222a38; margin-top:7px; overflow:hidden; }
+  .bar i{ display:block; height:100%; border-radius:3px; transition:width .08s linear; }
+  .formula{
+    background:var(--panel2); border:1px solid var(--line); border-radius:10px;
+    padding:10px 12px; color:var(--dim); font-size:11.5px;
+  }
+  .formula code{ color:var(--accent); font-size:11.5px; }
+  .formula b{ color:var(--fg); }
+  /* ---------- 底部时间轴 ---------- */
+  #tlbar{
+    flex:none; height:86px; background:var(--panel); border-top:1px solid var(--line);
+    padding:10px 18px 12px; display:flex; flex-direction:column; gap:7px;
+  }
+  .tl-top{ display:flex; align-items:center; gap:12px; }
+  .tl-top button{
+    background:#1d2430; color:var(--fg); border:1px solid var(--line); border-radius:8px;
+    padding:5px 14px; cursor:pointer; font-size:13px; min-width:64px;
+  }
+  .tl-top button:hover{ border-color:#3a4459; }
+  .tl-top select{
+    background:#1d2430; color:var(--fg); border:1px solid var(--line);
+    border-radius:8px; padding:5px 8px; font-size:12.5px;
+  }
+  #timeTxt{ font-variant-numeric:tabular-nums; font-weight:600; min-width:104px; }
+  #phaseTxt{ color:var(--dim); font-size:12px; }
+  .tl-range-wrap{ position:relative; height:26px; }
+  #sweepBand{
+    position:absolute; top:9px; height:8px; border-radius:4px;
+    background:linear-gradient(90deg, rgba(122,224,255,.12), rgba(122,224,255,.32), rgba(122,224,255,.12));
+    border:1px solid rgba(122,224,255,.35); pointer-events:none;
+  }
+  .tick{ position:absolute; top:6px; width:2px; height:14px; border-radius:1px; pointer-events:none; }
+  input[type=range]{
+    position:relative; width:100%; margin:0; accent-color:var(--accent); height:24px; background:transparent;
+  }
+  .tl-legend{ display:flex; gap:16px; color:var(--dim); font-size:11px; }
+  .tl-legend span{ display:inline-flex; align-items:center; gap:5px; }
+  .sw{ width:9px; height:9px; border-radius:2px; display:inline-block; }
+  @media (max-width: 820px){
+    #app{ flex-direction:column; }
+    #panel{ width:100%; max-height:38%; border-left:none; border-top:1px solid var(--line); }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+    "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.8/build/index.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="c"></canvas>
+    <div id="hint"><b>操作</b>：拖动底部时间轴逐帧查看 · 左键旋转 / 滚轮缩放视角 · 点击舞台上的爆点(或右侧卡片)单独查看它的遮光量,再点一次取消</div>
+    <div id="soloTag"></div>
+  </div>
+
+  <aside id="panel">
+    <div>
+      <h1>追光透光率读数</h1>
+      <p class="sub">光束中央射线对全部在束烟尘团做 BVH 求交,按 Beer–Lambert 定律累积衰减</p>
+    </div>
+
+    <div class="big">
+      <div class="label">地面光斑透光率 T</div>
+      <div class="val" id="vT">100.0%</div>
+    </div>
+
+    <div class="grid2">
+      <div class="cell"><div class="k">总光学厚度 τ = κ·Σdᵢρᵢ</div><div class="v" id="vTau">0.000</div></div>
+      <div class="cell"><div class="k">正在遮光的爆点数</div><div class="v" id="vCnt">0</div></div>
+    </div>
+
+    <div id="srcList"></div>
+
+    <div class="formula">
+      <b>衰减模型</b><br>
+      每团烟: <code>τᵢ = κ · dᵢ · ρᵢ</code>,dᵢ 为射线穿行弦长(BVH 求交),ρᵢ 为该时刻浓度<br>
+      单爆点: <code>Tₛ = e^(-τₛ)</code><br>
+      多团同束: <code>T = e^(-Στᵢ) = ∏ Tₛ</code> —— <b>乘法叠加</b>,非固定值相加<br>
+      地面光斑与光束亮度均由 T 实时驱动
+    </div>
+  </aside>
+</div>
+
+<div id="tlbar">
+  <div class="tl-top">
+    <button id="btnPlay">⏸ 暂停</button>
+    <select id="selSpeed">
+      <option value="0.25">0.25×</option>
+      <option value="0.5">0.5×</option>
+      <option value="1" selected>1×</option>
+      <option value="2">2×</option>
+    </select>
+    <div id="timeTxt">t = 0.00 s</div>
+    <div id="phaseTxt"></div>
+  </div>
+  <div class="tl-range-wrap">
+    <div id="sweepBand"></div>
+    <div id="ticks"></div>
+    <input type="range" id="slider" min="0" max="20" step="0.01" value="0">
+  </div>
+  <div class="tl-legend">
+    <span><i class="sw" style="background:var(--c-a)"></i>A 点点火</span>
+    <span><i class="sw" style="background:var(--c-b)"></i>B 点点火</span>
+    <span><i class="sw" style="background:var(--c-c)"></i>C 点点火</span>
+    <span><i class="sw" style="background:rgba(122,224,255,.45)"></i>追光扫过爆点群时段 11–17 s(慢拖观察光斑被吞掉又恢复)</span>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast, SAH } from 'three-mesh-bvh';
+
+THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
+THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
+THREE.Mesh.prototype.raycast = acceleratedRaycast;
+
+/* ================= 常量与点火时序 ================= */
+const TOTAL_T = 20;
+const SWEEP_A = 11, SWEEP_B = 17;              // 追光扫过爆点群的预置时段
+const KAPPA = 0.75;                            // 吸收系数
+const TAU_DETECT = 0.05;                       // 判定“正在遮光”的 τ 阈值
+const HALF_ANGLE = 0.075;                      // 光束半角(弧度)
+const WIND = new THREE.Vector3(0.55, 0, -0.10); // 风:整体向 +X 吹偏
+const SOURCE_POS = new THREE.Vector3(0, 10.5, 4.5); // 舞台侧上方追光灯位
+
+const SOURCES = [
+  { id:0, name:'爆点 A', color:0xff7a4d, css:'#ff7a4d', pos:new THREE.Vector3(-3.4, 0, 0) },
+  { id:1, name:'爆点 B', color:0xffd166, css:'#ffd166', pos:new THREE.Vector3( 0.0, 0, 0) },
+  { id:2, name:'爆点 C', color:0x7ae0ff, css:'#7ae0ff', pos:new THREE.Vector3( 3.4, 0, 0) },
+];
+
+// 点火时序:每个爆点两次点火,每次喷主、副两团烟尘;第二轮压在扫掠前,保证扫到的是浓烟
+const IGNITION_T = [
+  [0, 1.2], [1, 3.0], [2, 4.8],
+  [0, 9.6], [1, 11.6], [2, 13.6],
+];
+const PUFFS = [];
+IGNITION_T.forEach(([sid, t0], ignIdx) => {
+  const s = SOURCES[sid];
+  PUFFS.push(
+    { sid, t0, delay:0.0,  off:new THREE.Vector3(0.0, 0.55, 0.0),  r0:1.40, life:9.0, rise:0.85, seed:ignIdx*2 },
+    { sid, t0, delay:0.55, off:new THREE.Vector3(0.45, 0.85, 0.28), r0:1.00, life:7.5, rise:1.05, seed:ignIdx*2+1 },
+  );
+});
+
+const smooth = (a, b, x) => {
+  const u = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return u * u * (3 - 2 * u);
+};
+
+function makeTextSprite(text, color){
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 64;
+  const ctx = cv.getContext('2d');
+  ctx.font = 'bold 34px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(8,11,17,0.55)';
+  const w = ctx.measureText(text).width;
+  ctx.beginPath();
+  ctx.roundRect(128 - w / 2 - 14, 8, w + 28, 48, 10);
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.fillText(text, 128, 33);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({ map:tex, transparent:true, depthWrite:false });
+  const sp = new THREE.Sprite(mat);
+  sp.renderOrder = 5;
+  return sp;
+}
+
+/* ================= 渲染器 / 场景 ================= */
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0e14);
+scene.fog = new THREE.FogExp2(0x0b0e14, 0.018);
+
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
+camera.position.set(7.8, 6.6, 13.5);
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 2.4, 0);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.49;
+controls.minDistance = 5;
+controls.maxDistance = 32;
+
+scene.add(new THREE.AmbientLight(0x8899bb, 0.55));
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.7);
+dirLight.position.set(6, 12, 8);
+scene.add(dirLight);
+const headLight = new THREE.PointLight(0xfff2d8, 30, 40, 2);
+headLight.position.copy(SOURCE_POS);
+scene.add(headLight);
+
+/* ---- 地面与舞台 ---- */
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(60, 60),
+  new THREE.MeshStandardMaterial({ color:0x11151d, roughness:0.95, metalness:0.05 })
+);
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+
+const grid = new THREE.GridHelper(30, 30, 0x2a3345, 0x1b2230);
+grid.position.y = 0.01;
+scene.add(grid);
+
+const platform = new THREE.Mesh(
+  new THREE.BoxGeometry(10.5, 0.3, 6.2),
+  new THREE.MeshStandardMaterial({ color:0x1a212e, roughness:0.8 })
+);
+platform.position.y = -0.15;
+scene.add(platform);
+
+/* ---- 风向标识 ---- */
+const windArrow = new THREE.ArrowHelper(WIND.clone().normalize(), new THREE.Vector3(-5.2, 0.08, 2.6), 2.2, 0x9fd8ff, 0.32, 0.18);
+scene.add(windArrow);
+const windLabel = makeTextSprite('风向 →', '#9fd8ff');
+windLabel.position.set(-5.2, 0.75, 2.6);
+windLabel.scale.set(1.5, 0.38, 1);
+scene.add(windLabel);
+
+/* ---- 爆点装置(可点选) ---- */
+const pyreGroups = [];
+const ringMeshes = [];
+SOURCES.forEach(s => {
+  const g = new THREE.Group();
+  g.userData.sourceId = s.id;
+  const base = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.34, 0.42, 0.5, 20),
+    new THREE.MeshStandardMaterial({ color:0x2b3446, roughness:0.6, metalness:0.4, emissive:s.color, emissiveIntensity:0.25 })
+  );
+  base.position.y = 0.25;
+  const ember = new THREE.Mesh(
+    new THREE.SphereGeometry(0.12, 12, 10),
+    new THREE.MeshBasicMaterial({ color:s.color })
+  );
+  ember.position.y = 0.56;
+  const label = makeTextSprite(s.name, '#' + s.color.toString(16).padStart(6, '0'));
+  label.position.y = 1.05;
+  label.scale.set(1.1, 0.3, 1);
+  g.add(base, ember, label);
+  g.position.copy(s.pos);
+  scene.add(g);
+  pyreGroups.push(g);
+
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.55, 0.72, 36),
+    new THREE.MeshBasicMaterial({ color:s.color, transparent:true, opacity:0.9, side:THREE.DoubleSide, depthWrite:false })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(s.pos.x, 0.03, s.pos.z);
+  ring.visible = false;
+  scene.add(ring);
+  ringMeshes.push(ring);
+});
+
+/* ---- 追光灯架 ---- */
+const pole = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.09, 0.12, SOURCE_POS.y, 12),
+  new THREE.MeshStandardMaterial({ color:0x2c3547, metalness:0.6, roughness:0.4 })
+);
+pole.position.set(SOURCE_POS.x, SOURCE_POS.y / 2, SOURCE_POS.z);
+scene.add(pole);
+const lampHead = new THREE.Mesh(
+  new THREE.SphereGeometry(0.28, 20, 16),
+  new THREE.MeshStandardMaterial({ color:0x3a4458, emissive:0xfff2d8, emissiveIntensity:1.6, metalness:0.5 })
+);
+lampHead.position.copy(SOURCE_POS);
+scene.add(lampHead);
+
+/* ---- 烟尘纹理与烟尘 mesh ---- */
+function makeSmokeTexture(){
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const ctx = cv.getContext('2d');
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grad.addColorStop(0,   'rgba(255,255,255,0.95)');
+  grad.addColorStop(0.45,'rgba(255,255,255,0.42)');
+  grad.addColorStop(1,   'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+const smokeTex = makeSmokeTexture();
+const puffUnitGeo = new THREE.SphereGeometry(1, 26, 20);
+
+// 专用 BVH 单位球:整个演示只构建一次 BVH,求交时复用
+const bvhSphereGeo = new THREE.SphereGeometry(1, 36, 22);
+bvhSphereGeo.computeBoundsTree({ strategy: SAH });
+const bvhMesh = new THREE.Mesh(bvhSphereGeo, new THREE.MeshBasicMaterial());
+bvhMesh.matrixAutoUpdate = false;
+bvhMesh.visible = false;
+
+const puffMeshes = PUFFS.map(def => {
+  const s = SOURCES[def.sid];
+  const mat = new THREE.MeshBasicMaterial({
+    map: smokeTex, color:s.color, transparent:true, opacity:0,
+    depthWrite:false, side:THREE.DoubleSide,
+  });
+  const m = new THREE.Mesh(puffUnitGeo, mat);
+  m.visible = false;
+  m.renderOrder = 2;
+  scene.add(m);
+  return { def, mesh:m, mat };
+});
+
+/* ---- 光束锥(单位圆柱缩放而成,顶点色随透光率变化) ---- */
+function makeBeamGeometry(){
+  const geo = new THREE.CylinderGeometry(0, 1, 1, 40, 1, true);
+  const n = geo.attributes.position.count;
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n * 3), 3));
+  geo.userData.u = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    geo.userData.u[i] = 0.5 - geo.attributes.position.getY(i); // 0 = 灯头, 1 = 地面
+  }
+  return geo;
+}
+const beamGeo = makeBeamGeometry();
+const beamMat = new THREE.MeshBasicMaterial({
+  vertexColors:true, transparent:true, opacity:0.5,
+  blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide,
+});
+const beam = new THREE.Mesh(beamGeo, beamMat);
+beam.renderOrder = 1;
+scene.add(beam);
+
+// 外晕锥:更宽更淡,营造体积光感,同样由 T 驱动
+const haloGeo = makeBeamGeometry();
+const haloMat = new THREE.MeshBasicMaterial({
+  vertexColors:true, transparent:true, opacity:0.16,
+  blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide,
+});
+const halo = new THREE.Mesh(haloGeo, haloMat);
+halo.renderOrder = 1;
+scene.add(halo);
+const beamColor = new THREE.Color(0xfff2d8);
+
+function paintBeamColors(geo, T){
+  const colAttr = geo.attributes.color;
+  const us = geo.userData.u;
+  for (let i = 0; i < colAttr.count; i++) {
+    // 越靠近地面的光束段,吃到的累积衰减越多
+    const f = (1 - us[i]) + us[i] * T;
+    colAttr.setXYZ(i, beamColor.r * f, beamColor.g * f, beamColor.b * f);
+  }
+  colAttr.needsUpdate = true;
+}
+
+/* ---- 地面光斑(亮度由 T 驱动) ---- */
+function makeSpotTexture(){
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 63);
+  g.addColorStop(0,   'rgba(255,255,255,1)');
+  g.addColorStop(0.55,'rgba(255,255,255,0.55)');
+  g.addColorStop(1,   'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+const spotMat = new THREE.MeshBasicMaterial({
+  map:makeSpotTexture(), color:0xfff2d8, transparent:true,
+  blending:THREE.AdditiveBlending, depthWrite:false,
+});
+const spot = new THREE.Mesh(new THREE.CircleGeometry(1, 48), spotMat);
+spot.rotation.x = -Math.PI / 2;
+spot.renderOrder = 3;
+scene.add(spot);
+
+/* ---- 单选模式下:束内穿行弦的可视化 ---- */
+const chordLine = new THREE.LineSegments(
+  new THREE.BufferGeometry(),
+  new THREE.LineBasicMaterial({ color:0xffffff, transparent:true, opacity:0.95, depthWrite:false })
+);
+chordLine.visible = false;
+chordLine.renderOrder = 4;
+scene.add(chordLine);
+
+/* ================= 烟尘运动学:状态纯函数 of t ================= */
+// 返回 { active, r, rho(浓度), pos, opacity }
+function puffState(def, t){
+  const age = t - def.t0 - def.delay;
+  if (age < 0 || age > def.life) return { active:false };
+  const s = SOURCES[def.sid];
+  const fIn  = smooth(0, 0.6, age);
+  const fOut = 1 - smooth(def.life - 1.5, def.life, age);
+  const r = def.r0 + 0.75 * age;                              // 随时间膨胀
+  const rho = Math.pow(def.r0 / r, 3) * fIn * fOut;           // 浓度:膨胀稀释 + 寿命消隐
+  const pos = s.pos.clone().add(def.off)
+    .addScaledVector(WIND, age)                               // 被风吹偏
+    .add(new THREE.Vector3(0, def.rise * Math.min(age, 5), 0)); // 膨胀上升(5s 后减速)
+  const opacity = 0.42 * fIn * fOut * (1 - 0.35 * age / def.life);
+  return { active:true, r, rho, pos, opacity };
+}
+
+/* ================= 追光角度:预置扫掠时段 ================= */
+const _target = new THREE.Vector3();
+function spotlightDir(t){
+  let x;
+  if (t <= SWEEP_A) x = -3.8;
+  else if (t >= SWEEP_B) x = 3.8;
+  else {
+    const s = (t - SWEEP_A) / (SWEEP_B - SWEEP_A);
+    const e = s * s * (3 - 2 * s);                            // smoothstep 缓动扫过
+    x = -3.8 + 7.6 * e;                                       // 依次经过 A(-3.4)、B(0)、C(3.4)
+  }
+  _target.set(x, 0, 0.3);
+  return _target.clone().sub(SOURCE_POS).normalize();
+}
+
+/* ================= 每帧光学计算 ================= */
+const raycaster = new THREE.Raycaster();
+const worldRay = new THREE.Ray();
+const _q = new THREE.Quaternion();
+const perSource = SOURCES.map(() => ({ tau:0, chords:0, pts:[] }));
+
+let selected = null; // 单选的爆点 id
+
+function update(t){
+  /* 1) 烟尘 mesh 随时间更新 */
+  puffMeshes.forEach(({ def, mesh, mat }) => {
+    const st = puffState(def, t);
+    if (!st.active){ mesh.visible = false; return; }
+    mesh.visible = true;
+    mesh.position.copy(st.pos);
+    mesh.scale.setScalar(st.r);
+    mesh.updateMatrixWorld();
+    const soloDim = (selected !== null && def.sid !== selected) ? 0.16 : 1;
+    mat.opacity = st.opacity * soloDim;
+    def._rho = st.rho; // 供读数展示
+  });
+
+  /* 2) 追光朝向、与地面交点、光斑半径 */
+  const dir = spotlightDir(t);
+  const L = -SOURCE_POS.y / dir.y;                            // 射线到 y=0 的长度
+  const ground = SOURCE_POS.clone().addScaledVector(dir, L);
+  const R = L * Math.tan(HALF_ANGLE);
+
+  /* 3) BVH 射线求交:逐团求穿行弦长,按浓度累积光学厚度 */
+  worldRay.origin.copy(SOURCE_POS);
+  worldRay.direction.copy(dir);
+  perSource.forEach(p => { p.tau = 0; p.chords = 0; p.pts.length = 0; });
+
+  puffMeshes.forEach(({ def, mesh }) => {
+    if (!mesh.visible) return;
+    bvhMesh.matrixWorld.copy(mesh.matrixWorld);               // 复用同一 BVH,只换世界矩阵
+    const hits = [];
+    raycaster.ray.copy(worldRay);
+    bvhMesh.raycast(raycaster, hits);
+    if (hits.length < 2) return;
+    hits.sort((a, b) => a.distance - b.distance);
+    const d = hits[1].distance - hits[0].distance;            // 穿行弦长(世界空间)
+    const ps = perSource[def.sid];
+    ps.tau += KAPPA * d * def._rho;
+    ps.chords += 1;
+    if (selected === def.sid) ps.pts.push(hits[0].point.clone(), hits[1].point.clone());
+  });
+
+  let tauAll = 0;
+  let obscured = 0;
+  perSource.forEach(p => {
+    tauAll += p.tau;
+    if (p.tau > TAU_DETECT) obscured++;
+  });
+  const T = Math.exp(-tauAll);                                // 总透光率
+  const Tsel = selected === null ? null : Math.exp(-perSource[selected].tau);
+
+  /* 4) 光束锥:顶点色按 T 衰减(越靠近地面越吃衰减) */
+  _q.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);    // 局部 -Y(粗端)朝向地面
+  beam.quaternion.copy(_q);
+  beam.position.copy(SOURCE_POS).addScaledVector(dir, L / 2);
+  beam.scale.set(R, L, R);
+  halo.quaternion.copy(_q);
+  halo.position.copy(beam.position);
+  halo.scale.set(R * 1.7, L, R * 1.7);
+  paintBeamColors(beamGeo, T);
+  paintBeamColors(haloGeo, T);
+  beamMat.opacity = 0.2 + 0.32 * Math.max(0.12, T);
+  haloMat.opacity = 0.06 + 0.12 * Math.max(0.12, T);
+
+  /* 5) 地面光斑:亮度完全由透光率决定(仅留 4% 底亮提示位置) */
+  spot.position.set(ground.x, 0.03, ground.z);
+  spot.scale.setScalar(R * 1.25);
+  const inten = 0.04 + 0.96 * T;
+  spotMat.color.setRGB(beamColor.r * inten, beamColor.g * inten, beamColor.b * inten);
+
+  /* 6) 单选时的穿行弦标记 */
+  if (selected !== null) {
+    const pts = perSource[selected].pts;
+    chordLine.visible = pts.length > 0;
+    chordLine.geometry.dispose();
+    chordLine.geometry = new THREE.BufferGeometry().setFromPoints(pts);
+    chordLine.material.color.set(SOURCES[selected].color);
+    ringMeshes.forEach((r, i) => r.visible = i === selected);
+  } else {
+    chordLine.visible = false;
+    ringMeshes.forEach(r => r.visible = false);
+  }
+
+  updatePanel(t, T, tauAll, obscured, Tsel, perSource);
+}
+
+/* ================= 面板读数 ================= */
+const elT = document.getElementById('vT');
+const elTau = document.getElementById('vTau');
+const elCnt = document.getElementById('vCnt');
+const elSolo = document.getElementById('soloTag');
+const listEl = document.getElementById('srcList');
+
+listEl.innerHTML = SOURCES.map(s => `
+  <div class="src" data-id="${s.id}">
+    <div class="row1"><span class="dot" style="background:${s.css}"></span>${s.name}</div>
+    <div class="meta"><span class="m-tau">τₛ = 0.000</span><span class="m-t">Tₛ = 100.0%</span><span class="m-c">束内 0 团</span></div>
+    <div class="bar"><i style="width:100%;background:${s.css}"></i></div>
+  </div>`).join('');
+
+const srcCards = [...listEl.querySelectorAll('.src')];
+srcCards.forEach(card => card.addEventListener('click', () => {
+  const id = Number(card.dataset.id);
+  selected = (selected === id) ? null : id;
+  update(time);
+}));
+elSolo.addEventListener('click', e => {
+  if (e.target.tagName === 'BUTTON'){ selected = null; update(time); }
+});
+
+function updatePanel(t, T, tauAll, obscured, Tsel, ps){
+  elT.textContent = (T * 100).toFixed(1) + '%';
+  elT.classList.toggle('low', T < 0.55);
+  elTau.textContent = tauAll.toFixed(3);
+  elCnt.textContent = String(obscured);
+
+  SOURCES.forEach((s, i) => {
+    const p = ps[i];
+    const Ts = Math.exp(-p.tau);
+    const card = srcCards[i];
+    card.classList.toggle('sel', selected === s.id);
+    card.querySelector('.m-tau').textContent = 'τₛ = ' + p.tau.toFixed(3);
+    card.querySelector('.m-t').textContent = 'Tₛ = ' + (Ts * 100).toFixed(1) + '%';
+    card.querySelector('.m-c').textContent = '束内 ' + p.chords + ' 团';
+    card.querySelector('.bar i').style.width = (Ts * 100).toFixed(1) + '%';
+  });
+
+  if (selected !== null && Tsel !== null){
+    const s = SOURCES[selected];
+    elSolo.style.display = 'block';
+    elSolo.innerHTML = `单选 ${s.name}:独自遮住 <b>${((1 - Tsel) * 100).toFixed(1)}%</b> 光(该点透光率 ${(Tsel * 100).toFixed(1)}%) <button>取消单选</button>`;
+  } else {
+    elSolo.style.display = 'none';
+  }
+}
+
+/* ================= 时间轴与播放 ================= */
+const slider = document.getElementById('slider');
+const btnPlay = document.getElementById('btnPlay');
+const selSpeed = document.getElementById('selSpeed');
+const timeTxt = document.getElementById('timeTxt');
+const phaseTxt = document.getElementById('phaseTxt');
+
+let time = 0;
+let playing = true;
+let speed = 1;
+
+// 扫掠时段底色
+const band = document.getElementById('sweepBand');
+band.style.left = (SWEEP_A / TOTAL_T * 100) + '%';
+band.style.width = ((SWEEP_B - SWEEP_A) / TOTAL_T * 100) + '%';
+// 点火刻度
+const ticksEl = document.getElementById('ticks');
+IGNITION_T.forEach(([sid, t0]) => {
+  const d = document.createElement('div');
+  d.className = 'tick';
+  d.style.left = `calc(${t0 / TOTAL_T * 100}% - 1px)`;
+  d.style.background = SOURCES[sid].css;
+  d.title = `${SOURCES[sid].name} 点火 t=${t0}s`;
+  ticksEl.appendChild(d);
+});
+
+slider.addEventListener('input', () => {
+  time = Number(slider.value);
+  playing = false;
+  btnPlay.textContent = '▶ 播放';
+  update(time);
+});
+btnPlay.addEventListener('click', () => {
+  playing = !playing;
+  btnPlay.textContent = playing ? '⏸ 暂停' : '▶ 播放';
+});
+selSpeed.addEventListener('change', () => { speed = Number(selSpeed.value); });
+
+function phaseText(t){
+  if (t < SWEEP_A) return `追光预置停在 A 侧 · ${SWEEP_A}s 起开始扫掠`;
+  if (t <= SWEEP_B) return '⏵ 追光正在扫过爆点群,注意地面光斑被烟尘吞掉又恢复';
+  return '扫掠结束,追光停在 C 侧';
+}
+
+/* ================= 点选爆点 ================= */
+const picker = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let downX = 0, downY = 0;
+canvas.addEventListener('pointerdown', e => { downX = e.clientX; downY = e.clientY; });
+canvas.addEventListener('pointerup', e => {
+  if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return; // 拖动视角不算点选
+  const rect = canvas.getBoundingClientRect();
+  pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  picker.setFromCamera(pointer, camera);
+  const hit = picker.intersectObjects(pyreGroups, true)[0];
+  if (hit){
+    let o = hit.object;
+    while (o && o.userData.sourceId === undefined) o = o.parent;
+    if (o){
+      const id = o.userData.sourceId;
+      selected = (selected === id) ? null : id;
+      update(time);
+      return;
+    }
+  }
+  selected = null;
+  update(time);
+});
+
+/* ================= 尺寸与主循环 ================= */
+function resize(){
+  const stage = document.getElementById('stage');
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(document.getElementById('stage'));
+resize();
+
+const clock = new THREE.Clock();
+function loop(){
+  requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (playing){
+    time += dt * speed;
+    if (time > TOTAL_T) time = 0;
+    slider.value = time;
+  }
+  timeTxt.textContent = 't = ' + time.toFixed(2) + ' s';
+  phaseTxt.textContent = phaseText(time);
+  update(time);
+  controls.update();
+  renderer.render(scene, camera);
+}
+loop();
+</script>
+</body>
+</html>
