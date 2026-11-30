@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>礼花弹装药剖面演示</title>
+<style>
+  :root{
+    --bg:#0e1420; --panel:#161e2c; --panel2:#1d2839; --line:#2b3a52;
+    --fg:#e6edf6; --dim:#8fa3bd; --accent:#ffb347; --accent2:#5ad1ff;
+    --ok:#4ade80; --warn:#f87171; --purple:#c084fc;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--fg);
+    font:14px/1.5 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+    display:flex; overflow:hidden;
+  }
+  #side{
+    width:312px; min-width:312px; height:100%; overflow-y:auto;
+    background:linear-gradient(180deg,var(--panel),#121a28);
+    border-right:1px solid var(--line); padding:18px 16px 28px;
+  }
+  #stage{flex:1; position:relative; min-width:0}
+  canvas{display:block; width:100%; height:100%}
+  h1{font-size:17px; margin:0 0 2px}
+  .sub{color:var(--dim); font-size:12px; margin-bottom:16px}
+  .card{
+    background:var(--panel2); border:1px solid var(--line);
+    border-radius:10px; padding:12px; margin-bottom:12px;
+  }
+  .card h2{font-size:12px; letter-spacing:.12em; color:var(--accent2);
+    text-transform:uppercase; margin:0 0 10px}
+  label.row{display:flex; justify-content:space-between; align-items:center;
+    gap:8px; margin:8px 0; font-size:13px; color:var(--dim)}
+  label.row b{color:var(--fg); font-weight:600}
+  select,button,input[type=range]{width:100%}
+  select{
+    background:#0f1725; color:var(--fg); border:1px solid var(--line);
+    border-radius:8px; padding:7px 9px; font-size:13px; outline:none;
+  }
+  button{
+    background:#24344d; color:var(--fg); border:1px solid #355071;
+    border-radius:8px; padding:8px 10px; font-size:13px; cursor:pointer;
+    transition:background .15s;
+  }
+  button:hover{background:#2f4668}
+  button.primary{background:#9a5b13; border-color:#c97a1c}
+  button.primary:hover{background:#b76d18}
+  button.danger{background:#4a2230; border-color:#7a3447}
+  button.danger:hover{background:#652e40}
+  .btns{display:grid; grid-template-columns:1fr 1fr; gap:8px}
+  .btns .full{grid-column:1 / -1}
+  .readout{display:flex; justify-content:space-between; align-items:baseline;
+    padding:7px 0; border-bottom:1px dashed #26354c}
+  .readout:last-child{border-bottom:none}
+  .readout .k{color:var(--dim); font-size:12.5px}
+  .readout .v{font-variant-numeric:tabular-nums; font-weight:600; font-size:14px}
+  .v.good{color:var(--ok)} .v.bad{color:var(--warn)} .v.pur{color:var(--purple)}
+  .hint{font-size:12px; color:var(--dim)}
+  .hint li{margin:5px 0}
+  .hint b{color:var(--fg); font-weight:600}
+  input[type=range]{accent-color:var(--accent)}
+  .legend{display:grid; grid-template-columns:auto 1fr; gap:6px 9px;
+    font-size:12px; color:var(--dim); align-items:center}
+  .sw{width:13px; height:13px; border-radius:50%; border:1px solid #0006}
+  .status-pill{display:inline-block; padding:2px 9px; border-radius:999px;
+    font-size:12px; font-weight:600}
+  .status-pill.ok{background:#14361f; color:var(--ok); border:1px solid #2c6b3f}
+  .status-pill.bad{background:#3d1720; color:var(--warn); border:1px solid #7a3447}
+  .vol-detail{font-size:11.5px; color:var(--dim); margin-top:8px;
+    font-variant-numeric:tabular-nums}
+  .vol-detail div{display:flex; justify-content:space-between}
+</style>
+</head>
+<body>
+<aside id="side">
+  <h1>礼花弹装药剖面演示</h1>
+  <div class="sub">Paper.js · 半球剖面逐层落位 · 最密球阵（错缝半星距）</div>
+
+  <div class="card">
+    <h2>参数</h2>
+    <label class="row"><span>弹壳内半径 R</span><b>120 mm</b></label>
+    <label class="row"><span>星体直径 d</span>
+      <select id="diaSel">
+        <option value="14">14 mm</option>
+        <option value="20" selected>20 mm</option>
+        <option value="28">28 mm</option>
+        <option value="40">40 mm</option>
+      </select>
+    </label>
+    <label class="row"><span>允许重心偏移圆</span>
+      <b id="tolVal">0.150 R（18.0 mm）</b></label>
+    <input type="range" id="tolRange" min="0.05" max="0.45" step="0.005" value="0.15">
+  </div>
+
+  <div class="card">
+    <h2>实时读数</h2>
+    <div class="readout"><span class="k">已装填层数</span>
+      <span class="v" id="rLayers">—</span></div>
+    <div class="readout"><span class="k">星体总数（三维计数）</span>
+      <span class="v" id="rStars">0 颗</span></div>
+    <div class="readout"><span class="k">累计填充率（真实球体积）</span>
+      <span class="v" id="rFill">0.00%</span></div>
+    <div class="readout"><span class="k">全料体积占比</span>
+      <span class="v" id="rSolid">0.00%</span></div>
+    <div class="readout"><span class="k">重心偏距（相对球心）</span>
+      <span class="v" id="rCG">—</span></div>
+    <div class="readout"><span class="k">重心判定</span>
+      <span class="v" id="rStatus"><span class="status-pill ok">未装药</span></span></div>
+    <div class="vol-detail" id="rVol"></div>
+  </div>
+
+  <div class="card">
+    <h2>操作</h2>
+    <div class="btns">
+      <button id="btnPreset" class="primary full">预置三层装药半成品</button>
+      <button id="btnFill">装填至接近满值</button>
+      <button id="btnAddStar">加一颗星体</button>
+      <button id="btnAddSep">加一层隔层</button>
+      <button id="btnClear" class="danger full">清空弹壳</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>图例与说明</h2>
+    <div class="legend">
+      <span class="sw" style="background:#ffb347"></span><span>星体（奇数层）</span>
+      <span class="sw" style="background:#ff8c42"></span><span>星体（偶数层，错缝 d/2）</span>
+      <span class="sw" style="background:#ff4d4d"></span><span>药柱（中心爆炸装药）</span>
+      <span class="sw" style="background:#7dd3fc;opacity:.75"></span><span>隔层（纸垫）</span>
+      <span class="sw" style="background:none;border:1px dashed #c084fc"></span>
+      <span>允许重心偏移圆</span>
+    </div>
+    <ul class="hint" style="padding-left:16px;margin:10px 0 0">
+      <li>从左上方<b>料仓</b>拖料入壳：<b>星体</b>逐层落位，层满自动升层。</li>
+      <li>层内为规则六边形最密球阵，相邻层水平错缝 <b>d/2</b>、层距 d·√3/2。</li>
+      <li>切换星体直径后，已装层按新直径<b>整体重排</b>，读数同步更新。</li>
+      <li>拖动<b>最上层星体</b>出壳可移除，下层随即按规范重新排布。</li>
+      <li>填充率 = 星体真实球体积之和 ÷ 半球壳容积；重心按各料密度加权。</li>
+      <li>半球剖面内装药<b>天然不对称</b>：随填充率升高，重心沿轴向上升，接近满装时会超出允许圆——实物靠对合上半球后整体定心。</li>
+    </ul>
+  </div>
+</aside>
+
+<div id="stage">
+  <canvas id="cv" resize></canvas>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/paper.js/0.12.15/paper-full.min.js"></script>
+<script>
+/* ================= 常量与状态 ================= */
+const R = 120;                    // 弹壳内半径（模型单位 = mm）
+const WALL = 9;                   // 壳壁厚度
+const GRAIN_R = 14;               // 中心药柱半径
+const GRAIN_Z = GRAIN_R;          // 药球球心高度（球底贴 z=0）
+const SEP_T = 3;                  // 隔层厚度
+const RHO_STAR = 1.6, RHO_GRAIN = 1.0, RHO_SEP = 0.35;  // 相对密度
+const V_BOWL = (2 / 3) * Math.PI * R ** 3;              // 半球容积
+
+const state = {
+  d: 20, nStars: 0, seps: new Set(), tolR: 0.15,
+};
+let model = null, stats = null;
+const H = () => state.d * Math.sqrt(3) / 2;   // 层距
+
+paper.setup('cv');
+
+/* ================= 坐标映射 ================= */
+function layout() {
+  const r = paper.view.bounds;
+  const s = Math.min((r.height - 110) / (2 * (R + WALL + 14)),
+                     (r.width - 300) / (2 * (R + WALL + 14)), 2.6);
+  const cx = r.left + r.width * 0.56;
+  const baseY = r.top + r.height - 56;
+  return {
+    s, cx, baseY,
+    toView: (x, z) => new paper.Point(cx + x * s, baseY - z * s),
+    toModel: (p) => ({ x: (p.x - cx) / s, z: (baseY - p.y) / s }),
+    palette: new paper.Rectangle(r.left + 24, r.top + 28, 244, 132),
+  };
+}
+let L = layout();
+
+/* ================= 晶格模型 =================
+   层 i：z = r + i·H（r = d/2，H = d·√3/2）
+   奇数层相对偶数层整体偏移 (d/2, d/2) —— 错缝半个星距
+   三维点为平面六方格点；剖面行取 |y| ≤ r 的点，按 |x| 排序 */
+function buildModel() {
+  const r = state.d / 2, h = H();
+  const layers = [];
+  let totalCap = 0;
+  for (let i = 0; ; i++) {
+    const zc = r + i * h;
+    if (zc - r >= R) break;                       // 球底超出半球
+    const inPlane = Math.sqrt(Math.max(0, R * R - zc * zc));
+    const lim = inPlane - r;
+    if (lim < -1e-9) { layers.push(null); continue; }
+    const off = (i % 2 === 1) ? r : 0;
+    const a1 = { x: state.d, y: 0 };
+    const a2 = { x: state.d / 2, y: h };
+    const kmax = Math.ceil(lim / h) + 2;
+    const pts = [];
+    for (let k = -kmax; k <= kmax; k++) {
+      const ox = off + k * a2.x, oy = k * a2.y;
+      const rem = lim - Math.abs(oy);
+      if (rem < -1e-9) continue;
+      const mmax = Math.floor((rem + 1e-9) / state.d);
+      for (let m = -mmax; m <= mmax; m++) {
+        const x = ox + m * a1.x, y = oy;
+        if (x * x + y * y > lim * lim + 1e-7) continue;
+        // 三维包容：整球必须在半球壳内（防止穿出弧面）
+        if (Math.hypot(x, y, zc) + r > R + 1e-7) continue;
+        if (Math.hypot(x, y, zc - GRAIN_Z) < GRAIN_R + r - 1e-9) continue; // 药柱占位
+        pts.push({ x, y, z: zc, layer: i });
+      }
+    }
+    pts.sort((a, b) => Math.abs(a.y) - Math.abs(b.y) ||
+                       Math.abs(a.x) - Math.abs(b.x) || a.x - b.x);
+    pts.forEach((p, idx) => p.sid = totalCap + idx);
+    // 剖面行：|y|≤r 的晶格行可能有两行（y=±r），按 x 去重
+    const rowMap = new Map();
+    pts.filter(p => Math.abs(p.y) <= r + 1e-6)
+       .sort((a, b) => a.x - b.x)
+       .forEach(p => { if (!rowMap.has(p.x.toFixed(9))) rowMap.set(p.x.toFixed(9), p); });
+    const rowSlots = [...rowMap.values()];
+    if (pts.length === 0) break;                     // 顶层窄带容不下整球，终止
+    const count3d = pts.length;
+    layers.push({ i, z: zc, pts, rowSlots, count3d, cap: totalCap });
+    totalCap += count3d;
+  }
+  state.nStars = Math.max(0, Math.min(state.nStars, totalCap));
+  return { layers: layers.filter(Boolean), totalCap };
+}
+
+function layerDistribution() {
+  let remain = state.nStars;
+  return model.layers.map(ly => {
+    const take = Math.min(remain, ly.count3d);
+    remain -= take;
+    return take;
+  });
+}
+
+/* ================= 体积 / 重心统计 ================= */
+function calcStats(dist) {
+  const r = state.d / 2;
+  const vStarOne = (4 / 3) * Math.PI * r ** 3;
+  let nStar = 0, starV = 0, starMZ = 0;
+  model.layers.forEach((ly, li) => {
+    const take = dist[li];
+    if (!take) return;
+    nStar += take;
+    starV += take * vStarOne;
+    for (let k = 0; k < take; k++) starMZ += ly.pts[k].z;
+  });
+  const starMass = starV * RHO_STAR;
+  const grainV = (4 / 3) * Math.PI * GRAIN_R ** 3;
+  const grainMass = grainV * RHO_GRAIN;
+  let sepV = 0, sepMZ = 0, sepCount = 0;
+  const nNonEmpty = dist.filter(t => t > 0).length;
+  for (const g of state.seps) {
+    if (g < 0 || g >= nNonEmpty) continue;
+    const zc = r + g * H() + H() / 2;             // 两层球心之间的中面
+    const rad = Math.sqrt(Math.max(0, R * R - zc * zc));
+    if (rad <= 0) continue;
+    const v = Math.PI * rad * rad * SEP_T;
+    sepV += v; sepMZ += v * zc; sepCount++;
+  }
+  const sepMass = sepV * RHO_SEP;
+  const totalMass = starMass + grainMass + sepMass;
+  const cgZ = totalMass > 0
+    ? (starMZ * RHO_STAR * vStarOne + grainMass * GRAIN_Z + sepMZ * RHO_SEP) / totalMass
+    : null;
+  return {
+    nStar, starV, grainV, sepV, sepCount,
+    fill: starV / V_BOWL,
+    solid: (starV + grainV + sepV) / V_BOWL,
+    cgZ, cgOffset: cgZ == null ? null : cgZ,     // 轴对称，x 向偏移恒为 0
+  };
+}
+
+/* ================= 图层组织 ================= */
+const bgLayer = new paper.Layer();      // 静态：壳、允许圆、标注
+const placeLayer = new paper.Layer();   // 空位虚线
+const sepLayer = new paper.Layer();     // 隔层
+const grainLayer = new paper.Layer();   // 药柱
+const starLayer = new paper.Layer();    // 星体（tween）
+const cgLayer = new paper.Layer();      // 重心指示
+const palLayer = new paper.Layer();     // 料仓
+const ghostLayer = new paper.Layer();   // 拖拽幽灵
+const starItems = new Map();
+let cgGroup = null, cgShownZ = null, bowlHi = null;
+
+function lockGroup(g) { g.locked = true; g.children && g.children.forEach(c => c.locked = true); }
+function disc(p, rad, fill, opacity = 1) {
+  const c = new paper.Path.Circle({ center: p, radius: Math.max(0.4, rad),
+    fillColor: fill, opacity });
+  return c;
+}
+
+/* ================= 静态背景：半透明半球剖面 ================= */
+function drawStatic() {
+  bgLayer.activate(); bgLayer.removeChildren();
+  const { s, cx, baseY, toView } = L;
+  const o = new paper.Point(cx, baseY);
+
+  // 内腔淡填充
+  const inner = new paper.Path.Arc(toView(-R, 0), toView(0, R), toView(R, 0));
+  inner.closePath();                            // 沿基准面弦线闭合
+  inner.fillColor = {
+    gradient: { stops: [[ '#2e5a8a', 0.12], ['#13202f', 0.02]], radial: true },
+    origin: o, destination: new paper.Point(cx, baseY - R * s),
+  };
+
+  // 壳壁（厚描边的半圆弧）
+  const wall = new paper.Path.Arc(toView(-R, 0), toView(0, R), toView(R, 0));
+  wall.strokeColor = '#9fc3e8'; wall.strokeWidth = WALL * s;
+  wall.opacity = 0.34; wall.strokeCap = 'round';
+  const wallInner = new paper.Path.Arc(toView(-R, 0), toView(0, R), toView(R, 0));
+  wallInner.strokeColor = '#d7e9ff'; wallInner.strokeWidth = 1.4;
+  wallInner.opacity = 0.75;
+  // 顶部口沿
+  const rim = new paper.Path.Line({
+    from: new paper.Point(cx - (R + WALL * .7) * s, baseY),
+    to: new paper.Point(cx + (R + WALL * .7) * s, baseY),
+    strokeColor: '#bcd8f5', strokeWidth: 2, opacity: .8,
+  });
+  // 底部基准线
+  new paper.Path.Line({
+    from: new paper.Point(cx - (R + 22) * s, baseY + 1),
+    to: new paper.Point(cx + (R + 22) * s, baseY + 1),
+    strokeColor: '#33455f', strokeWidth: 1, dashArray: [4, 5],
+  });
+
+  // 球心标记
+  const mk = new paper.Group([
+    new paper.Path.Line({ from: o.add([-6, 0]), to: o.add([6, 0]),
+      strokeColor: '#9fb4cc', strokeWidth: 1 }),
+    new paper.Path.Line({ from: o.add([0, -6]), to: o.add([0, 6]),
+      strokeColor: '#9fb4cc', strokeWidth: 1 }),
+    new paper.PointText({ point: o.add([10, 14]), content: '球心 O',
+      fillColor: '#9fb4cc', fontSize: 11 }),
+  ]);
+
+  // 允许重心偏移圆
+  const tol = new paper.Path.Circle({ center: o, radius: state.tolR * R * s,
+    strokeColor: '#c084fc', strokeWidth: 1.4, dashArray: [6, 5], opacity: .9 });
+  const tolLab = new paper.PointText({
+    point: o.add([state.tolR * R * s + 5, -state.tolR * R * s + 4]),
+    content: `允许圆 r=${(state.tolR * R).toFixed(1)}mm`,
+    fillColor: '#c084fc', fontSize: 10.5,
+  });
+  // 高亮（拖拽时）
+  bowlHi = new paper.Path.Arc(toView(-R, 0), toView(0, R), toView(R, 0));
+  bowlHi.strokeColor = '#5ad1ff'; bowlHi.strokeWidth = WALL * s + 4;
+  bowlHi.opacity = 0; bowlHi.strokeCap = 'round';
+
+  lockGroup(bgLayer);
+  drawPalette();
+}
+
+/* ================= 料仓（Paper 绘制，可拖拽） ================= */
+function drawPalette() {
+  palLayer.activate(); palLayer.removeChildren();
+  const rc = L.palette;
+  const g = new paper.Group();
+  const bg = new paper.Path.Rectangle({ rectangle: rc, cornerRadius: 12,
+    fillColor: '#1a2536', strokeColor: '#33455f', strokeWidth: 1.2 });
+  g.addChild(bg);
+  g.addChild(new paper.PointText({ point: rc.topLeft.add([14, 20]),
+    content: '料仓（按住拖入弹壳，或单击快速添加）', fillColor: '#8fa3bd', fontSize: 11.5 }));
+
+  const cy = rc.top + 78;
+  const label = (x, txt) => new paper.PointText({
+    point: new paper.Point(x, cy + 30), content: txt,
+    fillColor: '#e6edf6', fontSize: 12,
+    paragraphStyle: { alignment: 'center' },
+  });
+  // 星体
+  const starP = rc.left + 48;
+  const st = new paper.Group();
+  st.addChild(disc(new paper.Point(starP, cy), 13, '#ffb347'));
+  st.addChild(label(starP, '星体'));
+  st.data = { kind: 'palStar' };
+  g.addChild(st);
+  // 药柱
+  const grP = rc.left + 122;
+  const gr = new paper.Group();
+  gr.addChild(disc(new paper.Point(grP, cy), 13, '#ff4d4d'));
+  gr.addChild(label(grP, '药柱'));
+  gr.data = { kind: 'palGrain' };
+  g.addChild(gr);
+  // 隔层
+  const spP = rc.left + 196;
+  const sp = new paper.Group();
+  const spR = new paper.Path.Rectangle({
+    rectangle: new paper.Rectangle(spP - 14, cy - 5, 28, 10), cornerRadius: 2,
+    fillColor: '#7dd3fc', opacity: .8 });
+  sp.addChild(spR);
+  sp.addChild(label(spP, '隔层'));
+  sp.data = { kind: 'palSep' };
+  g.addChild(sp);
+  palLayer.addChild(g);
+}
+
+/* ================= 空位提示（最上层未填满的槽位） ================= */
+function drawPlaceholders(dist) {
+  placeLayer.activate(); placeLayer.removeChildren();
+  const r = state.d / 2;
+  model.layers.forEach((ly, li) => {
+    const take = dist[li];
+    if (take === 0 || take >= ly.count3d) return;
+    const filledSids = new Set(ly.pts.slice(0, take).map(p => p.sid));
+    ly.rowSlots.forEach(slot => {
+      if (filledSids.has(slot.sid)) return;                  // 该槽确实已占
+      const p = L.toView(slot.x, slot.z);
+      const c = new paper.Path.Circle({ center: p, radius: r * L.s,
+        strokeColor: '#5a7294', strokeWidth: 1, dashArray: [3, 3],
+        fillColor: null, opacity: .55 });
+      placeLayer.addChild(c);
+    });
+  });
+  lockGroup(placeLayer);
+}
+
+/* ================= 隔层 / 药柱 ================= */
+function drawSeps(dist) {
+  sepLayer.activate(); sepLayer.removeChildren();
+  const r = state.d / 2;
+  const nNonEmpty = dist.filter(t => t > 0).length;
+  for (const g of [...state.seps].sort((a, b) => a - b)) {
+    if (g < 0 || g >= nNonEmpty) continue;
+    const zc = r + g * H() + H() / 2;             // 两层球心之间的中面
+    const rad = Math.sqrt(Math.max(0, R * R - zc * zc));
+    if (rad <= 0) continue;
+    const left = L.toView(-rad, zc - SEP_T / 2);
+    const right = L.toView(rad, zc - SEP_T / 2);
+    const rect = new paper.Path.Rectangle({
+      rectangle: new paper.Rectangle(left.x, left.y,
+        right.x - left.x, SEP_T * L.s),
+      fillColor: '#7dd3fc', opacity: .55,
+      strokeColor: '#bae6fd', strokeWidth: .8,
+    });
+    sepLayer.addChild(rect);
+  }
+}
+
+function drawGrain() {
+  grainLayer.activate(); grainLayer.removeChildren();
+  const p = L.toView(0, GRAIN_Z);
+  const grp = new paper.Group();
+  grp.addChild(disc(p, GRAIN_R * L.s, '#ff4d4d', .9));
+  grp.addChild(disc(p.add([-GRAIN_R * .28, -GRAIN_R * .28].map(v => v * L.s)),
+    GRAIN_R * .32 * L.s, '#ff9a9a', .85));
+  grp.addChild(new paper.PointText({ point: p.add([GRAIN_R * L.s + 6, 4]),
+    content: '药柱', fillColor: '#ffb0b0', fontSize: 11 }));
+  grainLayer.addChild(grp);
+}
+
+/* ================= 星体（带 tween） ================= */
+function starColor(i) {
+  return i % 2 === 0 ? '#ffb347' : '#ff8c42';
+}
+function drawStars(dist) {
+  starLayer.activate();
+  const r = state.d / 2;
+  const want = new Map();
+  model.layers.forEach((ly, li) => {
+    const take = dist[li];
+    for (let k = 0; k < take; k++) {
+      const pt = ly.pts[k];
+      if (Math.abs(pt.y) > r + 1e-6) continue;       // 剖面行之外不绘制
+      want.set(pt.sid, { p: L.toView(pt.x, pt.z), layer: li,
+        parity: ly.i, rad: r * L.s });
+    }
+  });
+  // 移除消失的
+  for (const [sid, item] of starItems) {
+    if (!want.has(sid)) { item.group.remove(); starItems.delete(sid); }
+  }
+  // 新增 / 更新
+  for (const [sid, info] of want) {
+    let rec = starItems.get(sid);
+    if (!rec) {
+      const grp = new paper.Group();
+      // 子件统一放在组局部原点，移动/缩放只操作 group，避免坐标漂移
+      grp.addChild(disc(new paper.Point(0, 0), info.rad, starColor(info.parity), .95));
+      grp.addChild(disc(new paper.Point(-info.rad * .3, -info.rad * .3),
+        info.rad * .32, '#ffe3b3', .9));
+      grp.children[0].data = { kind: 'star', sid, layer: info.layer };
+      grp.position = info.p;
+      grp.scaling = .2;
+      starLayer.addChild(grp);
+      rec = { group: grp, from: info.p, to: info.p, fromRad: info.rad,
+        toRad: info.rad, fromScale: .2, t: 0 };
+      starItems.set(sid, rec);
+    } else {
+      rec.from = rec.group.position.clone();
+      rec.to = info.p;
+      rec.fromRad = rec.group.children[0].radius;
+      rec.toRad = info.rad;
+      rec.fromScale = rec.group.scaling.x;
+      rec.t = 0;
+      rec.group.children[0].data.layer = info.layer;
+      rec.group.children[0].fillColor = starColor(info.parity);
+    }
+  }
+}
+
+/* ================= 层标签 ================= */
+function drawLayerLabels(dist) {
+  placeLayer.activate();
+  model.layers.forEach((ly, li) => {
+    if (dist[li] === 0) return;
+    const p = L.toView(R * .82, ly.z);
+    const full = dist[li] === ly.count3d;
+    const t = new paper.PointText({
+      point: p.add([6, 4]),
+      content: `L${li + 1} · ${dist[li]}/${ly.count3d}${full ? ' 满' : ''}`,
+      fillColor: full ? '#4ade80' : '#9fc3e8', fontSize: 11,
+    });
+    placeLayer.addChild(t);
+  });
+  lockGroup(placeLayer);
+}
+
+/* ================= 重心指示 ================= */
+function drawCG() {
+  cgLayer.activate();
+  if (cgGroup) { cgGroup.remove(); cgGroup = null; }
+  if (stats.cgZ == null) { cgShownZ = null; return; }
+  if (cgShownZ == null) cgShownZ = stats.cgZ;   // 首次出现直接定位，之后交给帧动画
+  rebuildCG(cgShownZ);
+}
+function rebuildCG(z) {
+  if (cgGroup) cgGroup.remove();
+  const o = new paper.Point(L.cx, L.baseY);
+  const tip = L.toView(0, z);
+  const inside = z <= state.tolR * R + 1e-9;
+  const col = inside ? '#4ade80' : '#f87171';
+  const grp = new paper.Group();
+  const line = new paper.Path.Line({ from: o, to: tip,
+    strokeColor: col, strokeWidth: 2.2 });
+  const head = disc(tip, 5, col);
+  const lab = new paper.PointText({
+    point: tip.add([9, -6]),
+    content: `CG  Δz=${z.toFixed(1)}mm`,
+    fillColor: col, fontSize: 11.5, fontWeight: '700',
+  });
+  grp.addChildren([line, head, lab]);
+  cgLayer.addChild(grp);
+}
+
+/* ================= 读数面板 ================= */
+function updateReadouts() {
+  const dist = layerDistribution();
+  const nLayers = dist.filter(t => t > 0).length;
+  const topIdx = dist.findIndex((t, i) => t > 0 && t < model.layers[i].count3d);
+  $('#rLayers').textContent = nLayers === 0 ? '—'
+    : topIdx >= 0 ? `${nLayers} 层（第 ${topIdx + 1} 层装填中）` : `${nLayers} 层（均满）`;
+  $('#rStars').textContent = `${stats.nStar} 颗`;
+  const fillEl = $('#rFill');
+  fillEl.textContent = (stats.fill * 100).toFixed(2) + '%';
+  fillEl.className = 'v ' + (stats.fill >= .6 ? 'good' : '');
+  $('#rSolid').textContent = (stats.solid * 100).toFixed(2) + '%';
+  if (stats.cgZ == null) {
+    $('#rCG').textContent = '—';
+    $('#rStatus').innerHTML = '<span class="status-pill ok">未装药</span>';
+  } else {
+    $('#rCG').textContent = `${stats.cgZ.toFixed(2)} mm（${(stats.cgZ / R).toFixed(3)} R）`;
+    const inside = stats.cgZ <= state.tolR * R + 1e-9;
+    $('#rStatus').innerHTML = inside
+      ? '<span class="status-pill ok">在允许圆内 ✓</span>'
+      : '<span class="status-pill bad">超出允许圆 ✗</span>';
+    $('#rCG').className = 'v ' + (inside ? 'good' : 'bad');
+  }
+  $('#rVol').innerHTML =
+    `<div><span>星体体积</span><span>${stats.starV.toFixed(0)} mm³</span></div>` +
+    `<div><span>药柱体积</span><span>${stats.grainV.toFixed(0)} mm³</span></div>` +
+    `<div><span>隔层×${stats.sepCount}体积</span><span>${stats.sepV.toFixed(0)} mm³</span></div>` +
+    `<div><span>半球壳容积</span><span>${V_BOWL.toFixed(0)} mm³</span></div>`;
+}
+const $ = id => document.getElementById(id);
+
+/* ================= 统一刷新 ================= */
+function recompute() {
+  model = buildModel();
+  const dist = layerDistribution();
+  stats = calcStats(dist);
+  updateReadouts();
+}
+function refreshVisuals() {
+  const dist = layerDistribution();
+  drawPlaceholders(dist);
+  drawLayerLabels(dist);
+  drawSeps(dist);
+  drawGrain();
+  drawStars(dist);
+  drawCG();
+}
+
+/* ================= 帧循环：tween ================= */
+paper.view.onFrame = () => {
+  for (const rec of starItems.values()) {
+    if (rec.t < 1) {
+      rec.t = Math.min(1, rec.t + 0.14);
+      const e = 1 - (1 - rec.t) ** 3;
+      rec.group.position = rec.from.interpolate(rec.to, e);
+      rec.group.scaling = rec.fromScale + (1 - rec.fromScale) * e;
+      const rad = rec.fromRad + (rec.toRad - rec.fromRad) * e;
+      rec.group.children[0].radius = rad;
+      const hi = rec.group.children[1];
+      hi.radius = rad * .32;
+      hi.position = new paper.Point(-rad * .3, -rad * .3);
+    }
+  }
+  if (cgGroup && stats && stats.cgZ != null &&
+      Math.abs(cgShownZ - stats.cgZ) > .05) {
+    cgShownZ += (stats.cgZ - cgShownZ) * .18;
+    rebuildCG(cgShownZ);
+  }
+};
+
+/* ================= 拖拽交互 ================= */
+let drag = null;
+function findData(item) {
+  let n = item;
+  while (n) { if (n.data && n.data.kind) return n.data; n = n.parent; }
+  return null;
+}
+function inBowl(m) {
+  const q = L.toModel(m);
+  return q.z >= 0 && (q.x * q.x + q.z * q.z) <= R * R;
+}
+function makeGhost(kind, point) {
+  ghostLayer.activate(); ghostLayer.removeChildren();
+  const g = new paper.Group();
+  if (kind === 'star') {
+    g.addChild(disc(point, state.d / 2 * L.s, '#ffb347', .85));
+  } else if (kind === 'grain') {
+    g.addChild(disc(point, GRAIN_R * L.s, '#ff4d4d', .85));
+  } else {
+    const rr = new paper.Path.Rectangle({
+      rectangle: new paper.Rectangle(point.x - 16, point.y - 5, 32, 10),
+      cornerRadius: 2, fillColor: '#7dd3fc', opacity: .85 });
+    g.addChild(rr);
+  }
+  ghostLayer.addChild(g);
+  return g;
+}
+
+paper.view.onMouseDown = (e) => {
+  const data = findData(e.item);
+  if (!data) return;
+  if (data.kind === 'star') {
+    // 只有最上层已装填星体可拖（用于移除/观察重排）
+    const dist = layerDistribution();
+    let topLayer = -1;
+    dist.forEach((t, i) => { if (t > 0) topLayer = i; });
+    if (data.layer !== topLayer) return;
+    drag = { mode: 'moveStar', sid: data.sid, down: e.point,
+      ghost: makeGhost('star', e.point), moved: false };
+  } else if (data.kind === 'palStar') {
+    drag = { mode: 'addStar', down: e.point,
+      ghost: makeGhost('star', e.point), moved: false };
+  } else if (data.kind === 'palGrain') {
+    drag = { mode: 'grain', down: e.point,
+      ghost: makeGhost('grain', e.point), moved: false };
+  } else if (data.kind === 'palSep') {
+    drag = { mode: 'sep', down: e.point,
+      ghost: makeGhost('sep', e.point), moved: false };
+  }
+};
+
+paper.view.onMouseDrag = (e) => {
+  if (!drag) return;
+  if (e.point.getDistance(drag.down) > 5) drag.moved = true;
+  if (drag.ghost) drag.ghost.position = e.point;
+  if (bowlHi) bowlHi.opacity = inBowl(e.point) ? .22 : 0;
+};
+
+paper.view.onMouseUp = (e) => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  ghostLayer.removeChildren();
+  if (bowlHi) bowlHi.opacity = 0;
+  const inside = inBowl(e.point);
+
+  if (!d.moved) {
+    // 单击：料仓快速添加
+    if (d.mode === 'addStar') addStar();
+    else if (d.mode === 'sep') addSep();
+    else if (d.mode === 'grain') flashGrainHint();
+    return;
+  }
+  if (d.mode === 'addStar' && inside) addStar();
+  else if (d.mode === 'sep' && inside) addSep();
+  else if (d.mode === 'grain') flashGrainHint();
+  else if (d.mode === 'moveStar' && !inside) {
+    // 拖出壳：移除一颗，全部重新落位
+    state.nStars = Math.max(0, state.nStars - 1);
+    recompute(); refreshVisuals();
+  }
+};
+function flashGrainHint() {
+  const el = document.querySelector('.sub');
+  el.animate([{ color: '#ff8c42' }, { color: '' }], { duration: 900 });
+}
+
+/* ================= 状态操作 ================= */
+function addStar() {
+  if (state.nStars >= model.totalCap) return;
+  state.nStars++;
+  recompute(); refreshVisuals();
+}
+function addSep() {
+  const dist = layerDistribution();
+  const n = dist.filter(t => t > 0).length;
+  if (n === 0) return;
+  state.seps.add(n - 1);                 // 落在当前最顶层之上
+  recompute(); refreshVisuals();
+}
+function clearAll() {
+  state.nStars = 0; state.seps.clear();
+  recompute(); refreshVisuals();
+}
+function fillNearFull() {
+  // 接近满值：留最上层最后 2 颗不装，观察接近满载的重心
+  state.nStars = Math.max(0, model.totalCap - 2);
+  recompute(); refreshVisuals();
+}
+function presetThreeLayers() {
+  state.d = 20; $('#diaSel').value = '20';
+  recompute();
+  // 取前三个非空层装满
+  let cap3 = 0;
+  for (let i = 0; i < Math.min(3, model.layers.length); i++) cap3 += model.layers[i].count3d;
+  state.nStars = cap3;
+  state.seps.clear();
+  recompute(); refreshVisuals();
+}
+
+/* ================= 控件绑定 ================= */
+$('#diaSel').addEventListener('change', (e) => {
+  state.d = +e.target.value;
+  recompute();          // 已装层按新直径重新排布（保持颗数）
+  refreshVisuals();
+});
+$('#tolRange').addEventListener('input', (e) => {
+  state.tolR = +e.target.value;
+  $('#tolVal').textContent = `${state.tolR.toFixed(3)} R（${(state.tolR * R).toFixed(1)} mm）`;
+  drawStatic();
+  recompute(); refreshVisuals();
+});
+$('#btnPreset').addEventListener('click', presetThreeLayers);
+$('#btnFill').addEventListener('click', fillNearFull);
+$('#btnClear').addEventListener('click', clearAll);
+$('#btnAddStar').addEventListener('click', addStar);
+$('#btnAddSep').addEventListener('click', addSep);
+
+/* ================= 自适应 ================= */
+paper.view.onResize = () => {
+  L = layout();
+  drawStatic();
+  refreshVisuals();
+};
+
+/* ================= 启动：预置三层半成品 ================= */
+recompute();
+drawStatic();
+presetThreeLayers();
+</script>
+</body>
+</html>
