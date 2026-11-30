@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>舱段对接锁钩机构剖面</title>
+<style>
+  :root{
+    --paper:#f6f3ea; --ink:#22303c; --sub:#6b7a86; --line:#9aa7b2;
+    --active:#e3e9ef; --driven:#ece4d8; --steel:#5b6b78; --flange:#43525e;
+    --green:#1f9e5b; --amber:#d9921f; --red:#d34233; --blue:#2f6db3;
+    --panel:#ffffff; --panel-border:#d8dde2;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:#e9ecef;color:var(--ink);
+    font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;font-size:14px}
+  .app{display:flex;gap:14px;max-width:1240px;margin:0 auto;padding:14px}
+  .canvas-wrap{background:var(--paper);border:1px solid var(--panel-border);
+    border-radius:10px;box-shadow:0 2px 10px rgba(30,45,60,.08);flex:0 0 auto}
+  canvas{display:block;border-radius:10px;cursor:grab;touch-action:none}
+  canvas.grabbing{cursor:grabbing}
+  .side{width:340px;flex:0 0 auto;display:flex;flex-direction:column;gap:12px}
+  .card{background:var(--panel);border:1px solid var(--panel-border);border-radius:10px;padding:12px 14px}
+  h1{font-size:16px;margin:0 0 2px}
+  .hint{color:var(--sub);font-size:12px;line-height:1.55}
+  .stat-row{display:flex;gap:10px}
+  .stat{flex:1;border:1px solid var(--panel-border);border-radius:8px;padding:8px 10px;background:#fafbfc}
+  .stat .k{font-size:11px;color:var(--sub)}
+  .stat .v{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
+  #maxLoad.v.over{color:var(--red)} #maxLoad.v.warn{color:var(--amber)} #maxLoad.v.ok{color:var(--green)}
+  #banner{border-radius:8px;padding:9px 12px;font-weight:700;font-size:13px;text-align:center;transition:.2s}
+  .b-gray{background:#eef1f4;color:#6b7a86}
+  .b-amber{background:#fdf3e2;color:#a86c12;border:1px solid #f0d3a4}
+  .b-green{background:#e3f6ec;color:#157a45;border:1px solid #9fd8ba}
+  .b-red{background:#fde8e6;color:#b02e21;border:1px solid #f2b8b2}
+  .hooks{display:flex;flex-direction:column;gap:5px;max-height:330px;overflow-y:auto;padding-right:2px}
+  .hook{display:grid;grid-template-columns:52px 1fr auto;gap:6px 8px;align-items:center;
+    border:1px solid var(--panel-border);border-radius:8px;padding:5px 8px;background:#fafbfc;font-size:12px}
+  .hook .id{font-weight:700;font-variant-numeric:tabular-nums}
+  .hook .st{color:var(--sub);font-variant-numeric:tabular-nums}
+  .hook .seq{font-size:10px;background:#e6ecf2;color:#4a6278;border-radius:10px;padding:1px 6px;justify-self:end;visibility:hidden}
+  .hook.eng .seq{visibility:visible}
+  .hook .bar{grid-column:1/4;height:6px;border-radius:4px;background:#e6e9ed;overflow:hidden}
+  .hook .bar i{display:block;height:100%;width:0%;background:var(--green);transition:width .15s,background .15s}
+  .hook.eng{border-color:#b9ddc9;background:#f4fbf7}
+  .hook.jammed{border-color:#efb4ae;background:#fdf3f2}
+  .hook.jammed .st{color:var(--red);font-weight:700}
+  .jam-btn{grid-column:2/4;justify-self:end;font-size:11px;border:1px solid var(--panel-border);
+    background:#fff;border-radius:6px;padding:2px 8px;cursor:pointer;color:var(--sub)}
+  .jam-btn.on{background:var(--red);color:#fff;border-color:var(--red)}
+  .btns{display:flex;flex-wrap:wrap;gap:8px}
+  button.act{flex:1;min-width:90px;border:1px solid #c4ccd3;background:#f4f7fa;color:var(--ink);
+    border-radius:8px;padding:8px 6px;font-size:12px;cursor:pointer;font-weight:600}
+  button.act:hover{background:#e8eff6}
+  button.act.primary{background:var(--blue);color:#fff;border-color:var(--blue)}
+  button.act.primary:hover{background:#275d99}
+  .slider-row{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--sub)}
+  input[type=range]{flex:1}
+  details summary{cursor:pointer;font-weight:700;font-size:13px}
+  details ol{margin:8px 0 0 18px;padding:0;color:var(--sub);font-size:12px;line-height:1.7}
+  .legend{display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:var(--sub)}
+  .legend i{display:inline-block;width:18px;height:4px;border-radius:2px;vertical-align:middle;margin-right:4px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="canvas-wrap">
+    <canvas id="cvs" width="840" height="780"></canvas>
+  </div>
+  <div class="side">
+    <div class="card">
+      <h1>舱段对接锁钩机构 · 周向展开剖面</h1>
+      <div class="hint">拖动左侧齿圈手轮(或按 ←/→ 微调)。销—连杆—锁钩为曲柄滑块四杆机构,锁钩摆角由几何约束实时解算,非线性映射。</div>
+    </div>
+
+    <div class="card">
+      <div class="stat-row">
+        <div class="stat"><div class="k">手轮转角 θ</div><div class="v" id="thetaVal">—</div></div>
+        <div class="stat"><div class="k">已啮合锁钩</div><div class="v" id="engCnt">—</div></div>
+        <div class="stat"><div class="k">最大负载</div><div class="v" id="maxLoad">—</div></div>
+      </div>
+      <div style="height:9px"></div>
+      <div id="banner" class="b-gray">初始化中…</div>
+    </div>
+
+    <div class="card" style="padding:10px 12px">
+      <div class="slider-row">
+        <span>初始周向错位 δ</span>
+        <input type="range" id="misSlider" min="0" max="3" step="0.1" value="2">
+        <span id="misVal" style="width:42px;text-align:right;font-weight:700;color:var(--ink)">2.0°</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="hooks" id="hookList"></div>
+    </div>
+
+    <div class="card">
+      <div class="btns">
+        <button class="act" id="btnReverse">↺ 反转退锁</button>
+        <button class="act primary" id="btnForward">顺时针啮合</button>
+        <button class="act" id="btnReset">重置初始错位</button>
+        <button class="act" id="btnClearJam">解除全部卡滞</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <details>
+        <summary>操作演练说明 / 几何模型</summary>
+        <ol>
+          <li>初始预置:两舱段存在 δ=2° 周向错位,手轮停在半锁紧位,仅部分锁钩入槽;060° 位锁钩预设<b>卡滞</b>。</li>
+          <li>逆时针拖动手轮退锁至 0°,正常锁钩全部摆回,卡滞锁钩冻结不动。</li>
+          <li>点击该锁钩的「设为卡滞/解除」按钮解除卡滞(也可保留卡滞观察后果)。</li>
+          <li>顺时针转动手轮,观察 12 个锁钩按错位导致的门槛角<b>依次啮合</b>,侧栏给出啮合次序。</li>
+          <li>若带卡滞继续拧紧,卡滞锁钩永不入槽,其预紧份额转嫁给其余锁钩,最大负载升至约 120%,无法全部到位。</li>
+          <li>12/12 啮合、无卡滞且最大负载 ≤100% 时,判定「全部到位 · 锁紧合格」。</li>
+        </ol>
+        <div class="hint" style="margin-top:8px">
+          几何:铰点 H 固定,销 P 随手轮沿展开方向移动 dx,曲柄半径 r=60、连杆 l=180(像素,等效 mm)。<br>
+          由 |PC|=l 得 cosβ=(dx²+r²−l²)/(2·dx·r),β=acos(·) 即锁钩实际摆角,再反求各钩入槽门槛对应的手轮角,故啮合次序与摆角均为几何解算而非线性插值。
+        </div>
+      </details>
+      <div style="height:8px"></div>
+      <div class="legend">
+        <span><i style="background:#2b3440"></i>锁钩/连杆</span>
+        <span><i style="background:#1f9e5b"></i>已啮合</span>
+        <span><i style="background:#d9921f"></i>摆入中</span>
+        <span><i style="background:#d34233"></i>卡滞/过载</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/paper.js/0.12.15/paper-full.min.js"></script>
+<script>
+(function(){
+  paper.setup(document.getElementById('cvs'));
+
+  /* ---------------- 机构几何常量(像素,等效 mm) ---------------- */
+  var N = 12;                 // 锁钩数,周向均布
+  var HX = 460;               // 铰点 H 的 x(各行同 x)
+  var R_CRANK = 60;           // 铰点到连杆接点 C 的曲柄半径
+  var L_ROD = 180;            // 连杆长度(销 P 到接点 C)
+  var L_HOOK = 110;           // 锁钩 shank 长度(铰点到钩尖)
+  var PIN_X0 = 234;           // θ=0 时销位
+  var PIN_X1 = 340;           // θ=θMax 时销位
+  var TH_MIN = 0, TH_MAX = 235;
+  var TH_INIT = 214.2;        // 预置半锁紧错位状态(约半数锁钩已入槽)
+  var FLANGE_X = 560;         // 对接面
+  var ROW_Y0 = 100, ROW_H = 52;
+  var WHEEL = {x:128, y:392, r:92};
+
+  var state = {
+    theta: TH_INIT,
+    delta: 2.0,               // 错位角(度)
+    jam: [],                  // 每行是否卡滞
+    frozenBeta: [],           // 卡滞瞬间冻结的摆角
+    animTarget: null
+  };
+  for(var i=0;i<N;i++){ state.jam.push(false); state.frozenBeta.push(null); }
+
+  var DEG = Math.PI/180;
+  function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+
+  /* 销位:手轮转角 → 周向展开方向的直线位移 */
+  function pinX(theta){
+    var t = clamp(theta, TH_MIN, TH_MAX) / TH_MAX;
+    return PIN_X0 + (PIN_X1-PIN_X0)*t;
+  }
+
+  /* 四杆几何解算:已知销 P(与铰点同高,dx 为负),求锁钩摆角 β(弧度,0=水平指向对接面) */
+  function betaFromTheta(theta){
+    var dx = pinX(theta) - HX;
+    var c = (dx*dx + R_CRANK*R_CRANK - L_ROD*L_ROD) / (2*dx*R_CRANK);
+    return Math.acos(clamp(c,-1,1));
+  }
+
+  /* 反求:给定要求摆角 β,销位应在何处、对应手轮角多少(用于入槽门槛与啮合次序) */
+  function thetaForBeta(betaRad){
+    var s = L_ROD*L_ROD - R_CRANK*R_CRANK*Math.sin(betaRad)*Math.sin(betaRad);
+    var dx = R_CRANK*Math.cos(betaRad) - Math.sqrt(Math.max(0,s)); // 取负根(装配分支)
+    var px = HX + dx;
+    return (px - PIN_X0)/(PIN_X1-PIN_X0)*TH_MAX;
+  }
+
+  /* 错位 → 各槽口等效间隙 → 各钩入槽摆角门槛(度) */
+  var rows = [];
+  function rebuildMisalignment(){
+    var A = 2*state.delta;              // 错位幅值(等效像素)
+    var g0 = 4;
+    for(var i=0;i<N;i++){
+      var alpha = i*30;                 // 周向位置角
+      var gap = g0 + A*Math.cos((alpha-60)*DEG);
+      var betaReqDeg = 58 - (gap/8)*38; // 间隙越大,门槛摆角越小(越晚啮合)
+      var seatTheta = thetaForBeta(betaReqDeg*DEG);
+      rows[i] = {alpha:alpha, gap:gap, betaReqDeg:betaReqDeg, seatTheta:seatTheta};
+    }
+    // 啮合次序:门槛摆角大者先入槽
+    var order = rows.map(function(r,k){return [k,r.betaReqDeg];})
+                    .sort(function(a,b){return b[1]-a[1];});
+    order.forEach(function(pair,rank){ rows[pair[0]].order = rank+1; });
+  }
+
+  /* ---------------- 静态底图 ---------------- */
+  var staticLayer = new paper.Layer();
+  function line(x1,y1,x2,y2,w,color,cap){
+    return new paper.Path.Line({from:[x1,y1],to:[x2,y2],strokeColor:color,strokeWidth:w,
+      strokeCap:cap||'round'});
+  }
+  function hatchGroup(x,y,w,h){
+    var clip = new paper.Path.Rectangle({point:[x,y],size:[w,h],fillColor:'#fff'});
+    var g = new paper.Group({clipped:true,children:[clip]});
+    for(var hx=x-h; hx<x+w; hx+=13){
+      g.addChild(new paper.Path.Line({from:[hx,y],to:[hx+h,y+h],strokeColor:'#c3ccd4',strokeWidth:.7}));
+    }
+    return g;
+  }
+
+  // 壳体
+  new paper.Path.Rectangle({point:[40,78],size:[486,632],radius:10,fillColor:'#e3e9ef',strokeColor:'#b6c2cd',strokeWidth:1.2});
+  hatchGroup(42,80,482,628);
+  new paper.Path.Rectangle({point:[576,78],size:[224,632],radius:10,fillColor:'#ece4d8',strokeColor:'#cdbfae',strokeWidth:1.2});
+  hatchGroup(578,80,220,628);
+
+  // 对接法兰 + 界面间隙
+  new paper.Path.Rectangle({point:[536,72],size:[14,644],fillColor:'#43525e'});
+  new paper.Path.Rectangle({point:[562,72],size:[14,644],fillColor:'#43525e'});
+  new paper.Path.Rectangle({point:[550,72],size:[12,644],fillColor:'#d9dde2'});
+
+  new paper.PointText({point:[283,66],content:'主动端(齿圈侧)',fontSize:13,fillColor:'#52616e',justification:'center',fontWeight:'bold'});
+  new paper.PointText({point:[688,66],content:'从动端(锁槽侧)',fontSize:13,fillColor:'#8a7a63',justification:'center',fontWeight:'bold'});
+  new paper.PointText({point:[556,58],content:'对接面',fontSize:10,fillColor:'#8a96a0',justification:'center'});
+
+  var rowY = function(i){ return ROW_Y0 + i*ROW_H; };
+
+  // 各行:轨道、行带、铰点支座、锁槽
+  var slots=[], trackLines=[];
+  for(var i=0;i<N;i++){
+    var y = rowY(i);
+    if(i%2===0){
+      new paper.Path.Rectangle({point:[44,y-ROW_H/2+2],size:[752,ROW_H-4],radius:6,fillColor:'rgba(255,255,255,.45)'});
+    }
+    trackLines.push(line(208,y,424,y,1,'#b3bec8'));
+    // 铰点支座
+    new paper.Path.Rectangle({point:[HX-7,y-15],size:[14,30],radius:3,fillColor:'#7c8b97',strokeColor:'#5b6b78'});
+    // 从动端锁槽
+    var slot = new paper.Path.Rectangle({point:[576,y-13],size:[86,26],radius:4,
+      fillColor:'#dccfbc',strokeColor:'#b3a38c',strokeWidth:1});
+    slots.push(slot);
+    new paper.PointText({point:[619,y-17],content:'锁槽',fontSize:9,fillColor:'#a08f78',justification:'center'});
+    // 行标签
+    new paper.PointText({point:[58,y+4],content:('00'+rows[i].alpha).slice(-3)+'°',fontSize:11,fillColor:'#5b6b78',fontWeight:'bold'});
+  }
+
+  /* ---------------- 手轮(齿圈) ----------------
+     子件以组中心 (0,0) 为原点绘制,组定位到手轮中心,rotation 即绕中心旋转 */
+  var wheelGroup = new paper.Group({position:[WHEEL.x,WHEEL.y]});
+  wheelGroup.activate();
+  new paper.Path.Circle({center:[0,0],radius:WHEEL.r,fillColor:'#d7e0e9',strokeColor:'#5b6b78',strokeWidth:3});
+  new paper.Path.Circle({center:[0,0],radius:WHEEL.r-12,fillColor:'#eef3f8',strokeColor:'#93a3b0',strokeWidth:1.5});
+  for(var t=0;t<40;t++){
+    var a = t/40*360*DEG;
+    var r1=WHEEL.r-2, r2=WHEEL.r+8;
+    new paper.Path.Line({
+      from:[r1*Math.cos(a), r1*Math.sin(a)],
+      to:[r2*Math.cos(a), r2*Math.sin(a)],
+      strokeColor:'#5b6b78',strokeWidth:2.6});
+  }
+  for(var s=0;s<4;s++){
+    var sa = s*90*DEG;
+    new paper.Path.Line({
+      from:[16*Math.cos(sa),16*Math.sin(sa)],
+      to:[(WHEEL.r-14)*Math.cos(sa),(WHEEL.r-14)*Math.sin(sa)],
+      strokeColor:'#8497a6',strokeWidth:5,strokeCap:'round'});
+  }
+  new paper.Path.Circle({center:[0,0],radius:16,fillColor:'#5b6b78'});
+  new paper.Path.Circle({center:[0,0],radius:6,fillColor:'#eef3f8'});
+  // 转角指针(随手轮转)
+  new paper.Path.Line({from:[0,0],to:[0,-WHEEL.r+20],strokeColor:'#2f6db3',strokeWidth:3,strokeCap:'round'});
+  new paper.Path.Circle({center:[0,-WHEEL.r+20],radius:5,fillColor:'#2f6db3'});
+  staticLayer.activate();
+
+  var hitArea = new paper.Path.Circle({center:[WHEEL.x,WHEEL.y],radius:WHEEL.r+12,fillColor:'rgba(0,0,0,0)'});
+  new paper.PointText({point:[WHEEL.x,WHEEL.y+WHEEL.r+34],content:'齿圈手轮(可拖动旋转)',fontSize:11,fillColor:'#52616e',justification:'center',fontWeight:'bold'});
+  new paper.PointText({point:[WHEEL.x-62,WHEEL.y-WHEEL.r-20],content:'↺ 反转退锁',fontSize:10,fillColor:'#8a96a0'});
+  new paper.PointText({point:[WHEEL.x+14,WHEEL.y-WHEEL.r-20],content:'顺时针啮合 ↻',fontSize:10,fillColor:'#8a96a0'});
+  var thetaText = new paper.PointText({point:[WHEEL.x,WHEEL.y+WHEEL.r+56],content:'',fontSize:13,fillColor:'#2f6db3',justification:'center',fontWeight:'bold'});
+
+  /* ---------------- 各行动态机构 ---------------- */
+  var dyn = [];
+  for(var i=0;i<N;i++){
+    (function(){
+      var y = rowY(i);
+      var pin = new paper.Path.Circle({center:[0,y],radius:7,fillColor:'#2f6db3',strokeColor:'#1d4e85',strokeWidth:1.5});
+      var rod = new paper.Path.Line({from:[0,y],to:[0,y],strokeColor:'#39475a',strokeWidth:3.5,strokeCap:'round'});
+      var shank = new paper.Path.Line({from:[HX,y],to:[HX,y],strokeColor:'#2b3440',strokeWidth:4.5,strokeCap:'round'});
+      var toe = new paper.Path.Line({from:[HX,y],to:[HX,y],strokeColor:'#2b3440',strokeWidth:4.5,strokeCap:'round'});
+      var tipDot = new paper.Path.Circle({center:[0,y],radius:4.5,fillColor:'#2b3440'});
+      var hinge = new paper.Path.Circle({center:[HX,y],radius:4,fillColor:'#eef3f8',strokeColor:'#39475a',strokeWidth:1.5});
+      var jamMark = new paper.PointText({point:[HX+12,y-20],content:'⚠ 卡滞',fontSize:10,fillColor:'#d34233',fontWeight:'bold',visible:false});
+      var gapText = new paper.PointText({point:[690,y+4],content:'',fontSize:10,fillColor:'#8a7a63',justification:'left'});
+      dyn.push({y:y,pin:pin,rod:rod,shank:shank,toe:toe,tipDot:tipDot,hinge:hinge,jamMark:jamMark,gapText:gapText});
+    })();
+  }
+
+  /* ---------------- 侧栏 DOM ---------------- */
+  var listEl = document.getElementById('hookList');
+  var domRows = [];
+  for(var i=0;i<N;i++){
+    (function(idx){
+      var el = document.createElement('div');
+      el.className='hook';
+      el.innerHTML =
+        '<span class="id">'+('00'+idx*30).slice(-3)+'°</span>'+
+        '<span class="st">—</span>'+
+        '<span class="seq">第 1 位</span>'+
+        '<span class="bar"><i></i></span>'+
+        '<button class="jam-btn">设为卡滞</button>';
+      listEl.appendChild(el);
+      var btn = el.querySelector('.jam-btn');
+      btn.addEventListener('click',function(){ toggleJam(idx); });
+      domRows.push({el:el,st:el.querySelector('.st'),seq:el.querySelector('.seq'),
+        bar:el.querySelector('.bar i'),btn:btn});
+    })(i);
+  }
+
+  var thetaValEl=document.getElementById('thetaVal'),
+      engCntEl=document.getElementById('engCnt'),
+      maxLoadEl=document.getElementById('maxLoad'),
+      bannerEl=document.getElementById('banner');
+
+  function toggleJam(i){
+    state.jam[i] = !state.jam[i];
+    if(state.jam[i]){
+      state.frozenBeta[i] = betaFromTheta(state.theta); // 卡滞瞬间锁死当前摆角
+    } else {
+      state.frozenBeta[i] = null;
+    }
+    state.animTarget = null;
+    update();
+  }
+
+  /* ---------------- 主更新 ---------------- */
+  var COLOR = {dark:'#2b3440', red:'#d34233', green:'#1f9e5b', amber:'#d9921f', rod:'#39475a'};
+  function update(){
+    rebuildMisalignment();
+    var theta = state.theta;
+    var betaGeo = betaFromTheta(theta);
+    var px = pinX(theta);
+
+    // 系统预紧系数:全部入槽角之后随手轮拧紧线性建立
+    var allSeatTheta = Math.max.apply(null, rows.map(function(r){return r.seatTheta;}));
+    var q = 0;
+    if(theta > allSeatTheta){
+      q = clamp((theta-allSeatTheta)/3.5, 0, 1);
+    }
+    var anyJam = state.jam.some(function(j){return j;});
+    var jamFactor = anyJam ? 1.1 : 1.0;
+
+    var engagedCount = 0, maxLoad = 0;
+    var loads = new Array(N).fill(0);
+    var engaged = new Array(N).fill(false);
+
+    for(var i=0;i<N;i++){
+      var beta = state.jam[i] ? state.frozenBeta[i] : betaGeo;
+      var isEng = !state.jam[i] && (beta*180/Math.PI <= rows[i].betaReqDeg + 1e-9);
+      engaged[i] = isEng;
+      if(isEng) engagedCount++;
+    }
+    var carry = engagedCount;
+    for(var i=0;i<N;i++){
+      if(engaged[i]){
+        loads[i] = q * (N/Math.max(1,carry)) * jamFactor * 100;
+        if(loads[i]>maxLoad) maxLoad = loads[i];
+      }
+    }
+
+    /* 画布机构绘制 */
+    for(var i=0;i<N;i++){
+      var d = dyn[i], y = d.y;
+      var beta = state.jam[i] ? state.frozenBeta[i] : betaGeo;
+      var cb=Math.cos(beta), sb=Math.sin(beta);
+      // 接点 C、钩尖 T(屏幕 y 向下,摆角向上为正)
+      var cx=HX+R_CRANK*cb, cy=y-R_CRANK*sb;
+      var tx=HX+L_HOOK*cb,  ty=y-L_HOOK*sb;
+      var toeAng = beta - 65*DEG;
+      var ex=tx+22*Math.cos(toeAng), ey=ty-22*Math.sin(toeAng);
+
+      d.pin.position = new paper.Point(px,y);
+      d.rod.firstSegment.point = new paper.Point(px,y);
+      d.rod.lastSegment.point = new paper.Point(cx,cy);
+      d.shank.firstSegment.point = new paper.Point(HX,y);
+      d.shank.lastSegment.point = new paper.Point(tx,ty);
+      d.toe.firstSegment.point = new paper.Point(tx,ty);
+      d.toe.lastSegment.point = new paper.Point(ex,ey);
+      d.tipDot.position = new paper.Point(tx,ty);
+      d.gapText.content = 'Δ槽 ' + rows[i].gap.toFixed(1);
+
+      var jam = state.jam[i];
+      var deform = null;
+      if(jam){
+        // 卡滞:钩冻结,连杆被迫拉长,变形量即强行驱动的几何证据
+        deform = Math.hypot(px-cx, y-cy) - L_ROD;
+        d.rod.strokeColor = COLOR.red; d.rod.dashArray = [6,4];
+        d.shank.strokeColor = COLOR.red; d.toe.strokeColor = COLOR.red;
+        d.tipDot.fillColor = COLOR.red; d.pin.fillColor = COLOR.red;
+        d.jamMark.visible = true;
+        d.jamMark.content = '⚠ 卡滞 连杆变形 ' + deform.toFixed(1);
+      } else {
+        d.rod.strokeColor = COLOR.rod; d.rod.dashArray = null;
+        d.pin.fillColor = '#2f6db3';
+        d.jamMark.visible = false;
+        if(engaged[i]){
+          d.shank.strokeColor = COLOR.green; d.toe.strokeColor = COLOR.green; d.tipDot.fillColor = COLOR.green;
+        } else if(beta*180/Math.PI <= 55){
+          d.shank.strokeColor = COLOR.amber; d.toe.strokeColor = COLOR.amber; d.tipDot.fillColor = COLOR.amber;
+        } else {
+          d.shank.strokeColor = COLOR.dark; d.toe.strokeColor = COLOR.dark; d.tipDot.fillColor = COLOR.dark;
+        }
+      }
+      slots[i].fillColor = engaged[i] ? '#bfe6d1' : (jam ? '#f3d2cf' : '#dccfbc');
+
+      /* 侧栏行 */
+      var dr = domRows[i], betaDeg = beta*180/Math.PI;
+      dr.el.classList.toggle('eng', engaged[i]);
+      dr.el.classList.toggle('jammed', jam);
+      dr.seq.textContent = '第 ' + rows[i].order + ' 位啮合';
+      dr.btn.classList.toggle('on', jam);
+      dr.btn.textContent = jam ? '解除卡滞' : '设为卡滞';
+      if(jam){
+        dr.st.textContent = '卡滞 · β ' + betaDeg.toFixed(1) + '° · 变形 ' + (deform||0).toFixed(1);
+      } else if(engaged[i]){
+        dr.st.textContent = '已啮合 · β ' + betaDeg.toFixed(1) + '°';
+      } else if(betaDeg <= 55){
+        dr.st.textContent = '摆入中 · β ' + betaDeg.toFixed(1) + '°';
+      } else {
+        dr.st.textContent = '退锁位 · β ' + betaDeg.toFixed(1) + '°';
+      }
+      var w = clamp(loads[i],0,130);
+      dr.bar.style.width = w.toFixed(1)+'%';
+      dr.bar.style.background = loads[i]>100 ? COLOR.red : (loads[i]>=70 ? COLOR.amber : COLOR.green);
+    }
+
+    wheelGroup.rotation = theta;
+    thetaText.content = 'θ = ' + theta.toFixed(1) + '°';
+    thetaValEl.textContent = theta.toFixed(1)+'°';
+    engCntEl.textContent = engagedCount + ' / 12';
+    maxLoadEl.textContent = maxLoad.toFixed(0)+'%';
+    maxLoadEl.className = 'v ' + (maxLoad>100 ? 'over' : maxLoad>=70 ? 'warn' : 'ok');
+
+    bannerEl.className = '';
+    if(anyJam){
+      bannerEl.classList.add('b-red');
+      bannerEl.textContent = '存在卡滞锁钩!负载异常转嫁,最大负载 '+maxLoad.toFixed(0)+'%,无法全部到位';
+    } else if(engagedCount===N && q>=0.98){
+      bannerEl.classList.add('b-green');
+      bannerEl.textContent = '全部到位 · 锁紧合格(12/12,最大负载 '+maxLoad.toFixed(0)+'%)';
+    } else if(engagedCount>0){
+      bannerEl.classList.add('b-amber');
+      bannerEl.textContent = '部分啮合 '+engagedCount+'/12 · 错位 δ='+state.delta.toFixed(1)+'°,继续顺时针转动';
+    } else {
+      bannerEl.classList.add('b-gray');
+      bannerEl.textContent = theta < 5 ? '已完全退锁,可重新顺时针啮合' : '锁钩未啮合 · 逆时针为退锁方向';
+    }
+    paper.view.update();
+  }
+
+  /* ---------------- 拖拽手轮 ---------------- */
+  var tool = new paper.Tool();
+  var grabbing = false;
+  tool.onMouseDown = function(e){
+    if((e.point.subtract(new paper.Point(WHEEL.x,WHEEL.y))).length <= WHEEL.r+14){
+      grabbing = true; state.animTarget=null;
+      document.getElementById('cvs').classList.add('grabbing');
+    }
+  };
+  tool.onMouseDrag = function(e){
+    if(!grabbing) return;
+    var aNow = (e.point.subtract(new paper.Point(WHEEL.x,WHEEL.y))).angle;
+    var aLast = (e.lastPoint.subtract(new paper.Point(WHEEL.x,WHEEL.y))).angle;
+    var d = aNow - aLast;
+    if(d > 180) d -= 360; if(d < -180) d += 360;
+    state.theta = clamp(state.theta + d, TH_MIN, TH_MAX);
+    update();
+  };
+  tool.onMouseUp = function(){
+    grabbing = false;
+    document.getElementById('cvs').classList.remove('grabbing');
+  };
+
+  /* ---------------- 按钮 / 滑块 / 键盘 ---------------- */
+  function animateTo(target){
+    state.animTarget = clamp(target, TH_MIN, TH_MAX);
+  }
+  paper.view.onFrame = function(ev){
+    if(state.animTarget===null) return;
+    var speed = 55; // 度/秒
+    var diff = state.animTarget - state.theta;
+    if(Math.abs(diff) < 0.6){ state.theta = state.animTarget; state.animTarget=null; update(); return; }
+    state.theta += clamp(diff, -speed*ev.delta, speed*ev.delta);
+    update();
+  };
+
+  var allSeatNow = function(){
+    rebuildMisalignment();
+    return Math.max.apply(null, rows.map(function(r){return r.seatTheta;}));
+  };
+  document.getElementById('btnReverse').addEventListener('click',function(){animateTo(TH_MIN);});
+  document.getElementById('btnForward').addEventListener('click',function(){animateTo(allSeatNow()+3.5);});
+  document.getElementById('btnReset').addEventListener('click',function(){
+    state.theta = TH_INIT; state.delta = 2.0;
+    document.getElementById('misSlider').value = 2;
+    document.getElementById('misVal').textContent = '2.0°';
+    for(var k=0;k<N;k++){ state.jam[k]=false; state.frozenBeta[k]=null; }
+    state.jam[2] = true; // 060° 位(错位最大处)预设卡滞
+    state.frozenBeta[2] = betaFromTheta(TH_INIT);
+    state.animTarget = null;
+    update();
+  });
+  document.getElementById('btnClearJam').addEventListener('click',function(){
+    for(var k=0;k<N;k++){ state.jam[k]=false; state.frozenBeta[k]=null; }
+    update();
+  });
+  var misSlider = document.getElementById('misSlider');
+  misSlider.addEventListener('input',function(){
+    state.delta = parseFloat(misSlider.value);
+    document.getElementById('misVal').textContent = state.delta.toFixed(1)+'°';
+    update();
+  });
+  window.addEventListener('keydown',function(e){
+    if(e.target.tagName==='INPUT') return;
+    if(e.key==='ArrowLeft'){ state.theta=clamp(state.theta-2,TH_MIN,TH_MAX); state.animTarget=null; update(); }
+    if(e.key==='ArrowRight'){ state.theta=clamp(state.theta+2,TH_MIN,TH_MAX); state.animTarget=null; update(); }
+  });
+
+  /* 初始预置状态 */
+  state.jam[2] = true;
+  state.frozenBeta[2] = betaFromTheta(TH_INIT);
+  rebuildMisalignment();
+  update();
+}());
+</script>
+</body>
+</html>
