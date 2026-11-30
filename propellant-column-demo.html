@@ -1,0 +1,347 @@
+<title>药柱受压剖面演示</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  :root{
+    --bg:#f2f5fa; --panel:#ffffff; --fg:#1c2333; --muted:#5b6678;
+    --border:#d9dfe9; --accent:#2f6fed; --chip:#eef2f9; --warn:#c63b3b;
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --bg:#12151c; --panel:#1b2029; --fg:#e6eaf2; --muted:#9aa5b8;
+      --border:#2c3442; --accent:#5b8cff; --chip:#232a37; --warn:#ff7b7b;
+      color-scheme:dark;
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#12151c; --panel:#1b2029; --fg:#e6eaf2; --muted:#9aa5b8;
+    --border:#2c3442; --accent:#5b8cff; --chip:#232a37; --warn:#ff7b7b;
+    color-scheme:dark;
+  }
+  body{ background:var(--bg); color:var(--fg); font-family:system-ui,"Microsoft YaHei","PingFang SC",sans-serif; }
+  .wrap{ max-width:1180px; margin:0 auto; padding-block:18px 32px;
+    padding-left:max(16px, env(safe-area-inset-left, 0px));
+    padding-right:max(16px, env(safe-area-inset-right, 0px)); }
+  header h1{ font-size:20px; margin:0 0 4px; }
+  header p{ margin:0 0 14px; color:var(--muted); font-size:13px; }
+  .main{ display:flex; gap:18px; flex-wrap:wrap; align-items:flex-start; }
+  #stage{ flex:1 1 640px; min-width:0; }
+  #stageInner{ overflow-x:auto; border:1px solid var(--border); border-radius:10px; background:#14181f; }
+  #stage canvas{ display:block; touch-action:none; }
+  aside{ flex:0 1 360px; min-width:290px; display:flex; flex-direction:column; gap:12px; }
+  .card{ background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px 14px; }
+  .btns{ display:flex; flex-wrap:wrap; gap:8px; }
+  button{ font:inherit; font-size:13px; padding:7px 12px; border-radius:8px; cursor:pointer;
+    border:1px solid var(--border); background:var(--chip); color:var(--fg); }
+  button:hover{ border-color:var(--accent); }
+  button.active{ background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.primary{ background:var(--accent); color:#fff; border-color:var(--accent); }
+  .stats{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .stat{ background:var(--chip); border-radius:8px; padding:8px 10px; min-width:0; }
+  .stat .k{ font-size:12px; color:var(--muted); }
+  .stat .v{ font-size:20px; font-weight:650; margin-top:2px; }
+  .stat .v.small{ font-size:15px; }
+  .stat .u{ font-size:12px; font-weight:400; color:var(--muted); }
+  .stat .sub{ font-size:12px; color:var(--muted); }
+  table{ width:100%; border-collapse:collapse; font-size:12px; }
+  th,td{ padding:5px 4px; text-align:right; border-bottom:1px solid var(--border); white-space:nowrap; }
+  th:first-child,td:first-child{ text-align:left; }
+  th{ color:var(--muted); font-weight:500; }
+  tr.over td{ color:var(--warn); font-weight:600; }
+  tr.max td{ background:color-mix(in srgb, var(--accent) 8%, transparent); }
+  .chipdot{ display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+  .ubar{ display:inline-block; width:44px; height:6px; background:var(--border); border-radius:3px; overflow:hidden; vertical-align:1px; margin-right:5px; }
+  .ubar>div{ height:100%; background:var(--accent); }
+  tr.over .ubar>div{ background:var(--warn); }
+  .warnline{ color:var(--warn); font-size:13px; font-weight:600; min-height:1em; }
+  .note{ font-size:12.5px; color:var(--muted); line-height:1.7; }
+  .note b{ color:var(--fg); }
+  .card h2{ font-size:13px; margin:0 0 8px; color:var(--muted); font-weight:600; letter-spacing:.03em; }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>礼花弹药柱受压剖面演示</h1>
+    <p>多层药柱串联受压：按住压头向下拖（或点“自动缓慢下压”），观察压缩量按各层刚度分配、低密度夹层先鼓出、超极限标红。</p>
+  </header>
+  <div class="main">
+    <div id="stage"><div id="stageInner"></div></div>
+    <aside>
+      <div class="card">
+        <h2>药柱预设 / 控制</h2>
+        <div class="btns" id="presetBtns"></div>
+        <div class="btns" style="margin-top:8px">
+          <button id="autoBtn" class="primary">▶ 自动缓慢下压</button>
+          <button id="resetBtn">复位压头</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>读数</h2>
+        <div class="stats" id="stats"></div>
+        <div class="warnline" id="warn" style="margin-top:8px"></div>
+      </div>
+      <div class="card">
+        <h2>分层状态（自上而下）</h2>
+        <div style="overflow-x:auto">
+        <table id="layerTable"></table>
+        </div>
+      </div>
+      <div class="card note">
+        <h2>模型说明</h2>
+        <b>串联等应力：</b>各层轴向应力相同 σ = F/A，总压缩量按各层柔度 h/E 分配——软层（E 小）压得多，硬层压得少。<br>
+        <b>界面连续：</b>层间粘结，接触面两侧位移相同；侧壁鼓出在界面处归零，保证各层不“各压各的”。<br>
+        <b>侧向鼓出：</b>由泊松效应 b = ν·ε·(W/2)，与该层压应力成正比，沿层高呈抛物线分布（中部最大），图中横向放大 ×5 显示。<br>
+        <b>标红：</b>应力/强度极限 ≥ 100% 的层；黄框为当前利用率最高的层。<br>
+        比例：1 px = 1 mm；E、σ 为演示用等效值。
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pixi.js/7.4.2/pixi.min.js"></script>
+<script>
+(function(){
+  // ---------- 几何与物理常数 ----------
+  const STAGE_W = 640, STAGE_H = 600;
+  const CX = 310;              // 药柱轴线 x
+  const YB = 530;              // 药柱底面 y（固定）
+  const COLW = 170;            // 药柱初始宽度 (mm)
+  const HEAD_H = 26, HEAD_W = COLW + 56;
+  const EXAG = 5;              // 侧鼓显示放大倍数
+  const NU = 0.4;              // 等效泊松比
+
+  // ---------- 预设药柱（自上而下） ----------
+  const PRESETS = {
+    sandwich: { label:'低密度夹层（5层）', layers:[
+      {name:'高密度层',  rho:1.82, E:900, slim:60, h:80, c:'#3d5a80'},
+      {name:'中密度层',  rho:1.55, E:520, slim:42, h:80, c:'#5d84a6'},
+      {name:'低密度夹层', rho:0.92, E:110, slim:18, h:70, c:'#e8a04c'},
+      {name:'中密度层',  rho:1.55, E:520, slim:42, h:80, c:'#5d84a6'},
+      {name:'高密度层',  rho:1.82, E:900, slim:60, h:80, c:'#3d5a80'},
+    ]},
+    three: { label:'软芯三层', layers:[
+      {name:'高密度层',  rho:1.80, E:880, slim:58, h:110, c:'#3d5a80'},
+      {name:'低密度软芯', rho:0.88, E:95,  slim:15, h:90, c:'#e8a04c'},
+      {name:'高密度层',  rho:1.80, E:880, slim:58, h:110, c:'#3d5a80'},
+    ]},
+    graded: { label:'五层渐变', layers:[
+      {name:'高密度层', rho:1.85, E:920, slim:62, h:78, c:'#33506e'},
+      {name:'中高密度', rho:1.68, E:680, slim:50, h:78, c:'#46688c'},
+      {name:'中密度层', rho:1.50, E:430, slim:34, h:78, c:'#6d9dc5'},
+      {name:'中低密度', rho:1.20, E:240, slim:24, h:78, c:'#a8c6df'},
+      {name:'低密度层', rho:0.95, E:130, slim:16, h:78, c:'#e8c07a'},
+    ]},
+  };
+
+  let layers = [], H0 = 0, S = 0, dMax = 0;
+  let d = 0;                    // 压头位移 (mm)
+  let autoPress = false, dirty = true;
+
+  // ---------- Pixi 初始化 ----------
+  const app = new PIXI.Application({ width:STAGE_W, height:STAGE_H, background:0x14181f, antialias:true });
+  document.getElementById('stageInner').appendChild(app.view);
+  app.stage.eventMode = 'static';
+  app.stage.hitArea = app.screen;
+
+  const g = new PIXI.Graphics();       app.stage.addChild(g);
+  const headG = new PIXI.Graphics();   app.stage.addChild(headG);
+  headG.eventMode = 'static';
+  headG.cursor = 'ns-resize';
+
+  const FONT = 'system-ui,"Microsoft YaHei",sans-serif';
+  function mkText(size, fill, ax, ay){
+    const t = new PIXI.Text('', {fontSize:size, fill:fill, fontFamily:FONT});
+    t.anchor.set(ax, ay); app.stage.addChild(t); return t;
+  }
+  const nameTexts = [], epsTexts = [];
+  for(let i=0;i<5;i++){
+    nameTexts.push(mkText(12, 0xdde3ee, 1, 0.5));
+    epsTexts.push(mkText(12, 0x9fb4d8, 0, 0.5));
+  }
+  const headLabel = mkText(12, 0x1c2333, 0.5, 0.5); headLabel.text = '压头（按住下拖）';
+  const dimText   = mkText(12, 0x7ea2ff, 0, 0.5);
+  const initText  = mkText(11, 0x8a94a6, 1, 0.5);   initText.text = '初始顶面';
+  const legend    = mkText(12, 0x8a94a6, 0, 0);
+  legend.text = '串联等应力 σ：软层多压、硬层少压，力逐层传递';
+  legend.position.set(16, 12);
+  const legend2   = mkText(11, 0x6b7688, 0, 1);
+  legend2.text = '侧鼓显示 ×5　｜　黄框 = 利用率最高层　｜　红 = 超极限';
+  legend2.position.set(16, STAGE_H - 10);
+
+  function lerpColor(c1, c2, t){
+    const r1=(c1>>16)&255, g1=(c1>>8)&255, b1=c1&255;
+    const r2=(c2>>16)&255, g2=(c2>>8)&255, b2=c2&255;
+    return (Math.round(r1+(r2-r1)*t)<<16)|(Math.round(g1+(g2-g1)*t)<<8)|Math.round(b1+(b2-b1)*t);
+  }
+  const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+
+  // ---------- 预设装载 ----------
+  function loadPreset(key){
+    layers = PRESETS[key].layers.map(L=>({...L, cPix:parseInt(L.c.slice(1),16)}));
+    H0 = layers.reduce((a,L)=>a+L.h, 0);
+    S  = layers.reduce((a,L)=>a+L.h/L.E, 0);       // 总柔度 Σh/E
+    const minSlim = Math.min(...layers.map(L=>L.slim));
+    dMax = Math.min(0.35*H0, 1.6*minSlim*S);        // 允许压到最弱层极限的 1.6 倍
+    d = 0; autoPress = false; dirty = true;
+    syncAutoBtn();
+    document.querySelectorAll('#presetBtns button').forEach(b=>{
+      b.classList.toggle('active', b.dataset.key===key);
+    });
+  }
+
+  // ---------- 重算 + 重绘 ----------
+  function redraw(){
+    const sig = d / S;                    // 轴向压强 (MPa)，各层相同
+    const n = layers.length;
+    const geom = new Array(n);
+    let y = YB;
+    for(let i=n-1;i>=0;i--){              // 自底向上累加，界面天然连续
+      const L = layers[i];
+      const eps = sig / L.E;              // 该层应变
+      const h1  = L.h * (1 - eps);        // 压缩后层厚
+      geom[i] = { eps, h1, y1:y, y0:y-h1,
+                  b: NU*eps*COLW/2,       // 侧鼓峰值 (mm)
+                  u: sig / L.slim };      // 强度利用率
+      y -= h1;
+    }
+    const yTop = y;
+    let maxUi = 0, maxBi = 0;
+    geom.forEach((G,i)=>{
+      if(G.u > geom[maxUi].u) maxUi = i;
+      if(G.b > geom[maxBi].b) maxBi = i;
+    });
+
+    g.clear();
+    // 底座
+    g.beginFill(0x3a4356); g.drawRect(CX-HEAD_W/2-10, YB, HEAD_W+20, 16); g.endFill();
+    g.beginFill(0x2b3242); g.drawRect(CX-HEAD_W/2-26, YB+16, HEAD_W+52, 10); g.endFill();
+    // 初始轮廓（虚影）
+    g.lineStyle(1, 0xffffff, 0.14); g.drawRect(CX-COLW/2, YB-H0, COLW, H0); g.lineStyle(0);
+    const yInit = YB - H0;
+    g.lineStyle(1, 0x8a94a6, 0.6);
+    g.moveTo(CX-COLW/2-16, yInit); g.lineTo(CX-COLW/2-4, yInit); g.lineStyle(0);
+    initText.position.set(CX-COLW/2-20, yInit);
+
+    // 各层（抛物线侧鼓多边形，界面处鼓出为零 → 侧壁连续）
+    const SEG = 26;
+    for(let i=0;i<n;i++){
+      const L = layers[i], G = geom[i];
+      const t = clamp((G.u - 0.55)/0.45, 0, 1);
+      const fill = lerpColor(L.cPix, 0xd64545, t);
+      const bD = G.b * EXAG;
+      const pts = [];
+      for(let s=0;s<=SEG;s++){ const tt=s/SEG, yy=G.y0+(G.y1-G.y0)*tt, bb=bD*4*tt*(1-tt);
+        pts.push(CX-COLW/2-bb, yy); }
+      for(let s=SEG;s>=0;s--){ const tt=s/SEG, yy=G.y0+(G.y1-G.y0)*tt, bb=bD*4*tt*(1-tt);
+        pts.push(CX+COLW/2+bb, yy); }
+      const isMax = (i===maxUi);
+      g.lineStyle(isMax?2:1, isMax?0xffd166:0x0e1118, isMax?0.95:0.6);
+      g.beginFill(fill); g.drawPolygon(pts); g.endFill();
+      // 传力箭头（各层等长 → σ 相同）
+      if(G.h1 > 36){
+        g.lineStyle(2, 0xffffff, 0.35);
+        g.moveTo(CX, G.y0+10); g.lineTo(CX, G.y1-14); g.lineStyle(0);
+        g.beginFill(0xffffff, 0.35);
+        g.drawPolygon([CX-5,G.y1-14, CX+5,G.y1-14, CX,G.y1-6]); g.endFill();
+      }
+      const nt = nameTexts[i]; nt.visible = true;
+      nt.text = `${L.name}  ρ${L.rho.toFixed(2)}`;
+      nt.position.set(CX-COLW/2-58, (G.y0+G.y1)/2);
+      const et = epsTexts[i]; et.visible = true;
+      et.text = `ε ${(G.eps*100).toFixed(1)}%${G.u>=1?'  ⚠超极限':''}`;
+      et.style.fill = G.u>=1 ? 0xff7b7b : 0x9fb4d8;
+      et.position.set(CX+COLW/2+58, (G.y0+G.y1)/2);
+    }
+    for(let i=n;i<5;i++){ nameTexts[i].visible=false; epsTexts[i].visible=false; }
+
+    // 压头
+    headG.clear();
+    headG.beginFill(0x9aa5b8); headG.drawRect(CX-30, yTop-HEAD_H-40, 60, 40); headG.endFill();
+    headG.beginFill(0xc3ccd9); headG.drawRect(CX-HEAD_W/2, yTop-HEAD_H, HEAD_W, HEAD_H); headG.endFill();
+    headG.lineStyle(2, 0x6b7688); headG.drawRect(CX-HEAD_W/2, yTop-HEAD_H, HEAD_W, HEAD_H); headG.lineStyle(0);
+    headG.hitArea = new PIXI.Rectangle(CX-HEAD_W/2, yTop-HEAD_H-40, HEAD_W, HEAD_H+40);
+    headLabel.position.set(CX, yTop-HEAD_H/2);
+
+    // 压缩量标注
+    g.lineStyle(1.5, 0x5b8cff, 0.9);
+    g.moveTo(CX+COLW/2+26, yInit); g.lineTo(CX+COLW/2+26, yTop); g.lineStyle(0);
+    g.beginFill(0x5b8cff, 0.9);
+    g.drawPolygon([CX+COLW/2+22, yInit, CX+COLW/2+30, yInit, CX+COLW/2+26, yInit+7]);
+    g.drawPolygon([CX+COLW/2+22, yTop,  CX+COLW/2+30, yTop,  CX+COLW/2+26, yTop-7]);
+    g.endFill();
+    dimText.text = `压缩 ${d.toFixed(1)} mm`;
+    dimText.position.set(CX+COLW/2+36, (yInit+yTop)/2);
+
+    updatePanel(sig, geom, maxUi, maxBi);
+  }
+
+  // ---------- 右侧面板 ----------
+  const statsEl = document.getElementById('stats');
+  const warnEl  = document.getElementById('warn');
+  const tableEl = document.getElementById('layerTable');
+
+  function updatePanel(sig, geom, maxUi, maxBi){
+    statsEl.innerHTML = `
+      <div class="stat"><div class="k">总压缩率</div><div class="v">${(d/H0*100).toFixed(1)}<span class="u"> %</span></div></div>
+      <div class="stat"><div class="k">当前压强 σ</div><div class="v">${sig.toFixed(2)}<span class="u"> MPa</span></div></div>
+      <div class="stat"><div class="k">最大应力层（利用率）</div><div class="v small">${layers[maxUi].name}</div><div class="sub">σ/极限 = ${(geom[maxUi].u*100).toFixed(0)}%</div></div>
+      <div class="stat"><div class="k">侧鼓最大值</div><div class="v">${geom[maxBi].b.toFixed(2)}<span class="u"> mm</span></div><div class="sub">${layers[maxBi].name}</div></div>`;
+    const overs = layers.filter((L,i)=>geom[i].u>=1);
+    warnEl.textContent = overs.length ? `⚠ ${overs.map(L=>L.name).join('、')} 已超过强度极限` : '';
+
+    let rows = layers.map((L,i)=>{
+      const G = geom[i], uPct = G.u*100;
+      const cls = G.u>=1 ? 'over' : (i===maxUi ? 'max' : '');
+      return `<tr class="${cls}">
+        <td><span class="chipdot" style="background:${L.c}"></span>${L.name}</td>
+        <td>${L.E}</td>
+        <td>${(G.eps*100).toFixed(1)}%</td>
+        <td><span class="ubar"><div style="width:${Math.min(100,uPct)}%"></div></span>${uPct.toFixed(0)}%</td>
+        <td>${G.b.toFixed(2)}</td>
+        <td>${G.h1.toFixed(1)}</td>
+        <td>${(YB-G.y0).toFixed(1)}</td></tr>`;
+    }).join('');
+    tableEl.innerHTML = `<tr><th>层</th><th>E MPa</th><th>应变</th><th>应力/极限</th><th>侧鼓 mm</th><th>层厚 mm</th><th>层顶距底 mm</th></tr>${rows}`;
+  }
+
+  // ---------- 交互 ----------
+  let dragging = false, dragY = 0, dragD = 0;
+  headG.on('pointerdown', e=>{
+    dragging = true; autoPress = false; syncAutoBtn();
+    dragY = e.global.y; dragD = d;
+  });
+  app.stage.on('pointermove', e=>{
+    if(!dragging) return;
+    d = clamp(dragD + (e.global.y - dragY), 0, dMax);
+    dirty = true;
+  });
+  window.addEventListener('pointerup', ()=>{ dragging = false; });
+
+  const autoBtn = document.getElementById('autoBtn');
+  function syncAutoBtn(){ autoBtn.textContent = autoPress ? '■ 停止下压' : '▶ 自动缓慢下压'; }
+  autoBtn.onclick = ()=>{ autoPress = !autoPress; syncAutoBtn(); };
+  document.getElementById('resetBtn').onclick = ()=>{
+    d = 0; autoPress = false; syncAutoBtn(); dirty = true;
+  };
+
+  const presetBox = document.getElementById('presetBtns');
+  Object.keys(PRESETS).forEach(key=>{
+    const b = document.createElement('button');
+    b.textContent = PRESETS[key].label; b.dataset.key = key;
+    b.onclick = ()=>loadPreset(key);
+    presetBox.appendChild(b);
+  });
+
+  app.ticker.add(()=>{
+    if(autoPress){
+      d += dMax/360;                       // 约 6 秒压满
+      const sig = d/S;
+      const umax = Math.max(...layers.map(L=>sig/L.slim));
+      if(d >= dMax || umax >= 1.3){ d = Math.min(d, dMax); autoPress = false; syncAutoBtn(); }
+      dirty = true;
+    }
+    if(dirty){ redraw(); dirty = false; }
+  });
+
+  loadPreset('sandwich');
+})();
+</script>
