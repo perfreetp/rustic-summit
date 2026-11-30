@@ -1,0 +1,25 @@
+{
+  "name": "village-terrace-tool",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "台基高差驱动的院落台阶/挡墙程序化生成与方案比对工具 (Vue3 + PixiJS)",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "selftest": "node --experimental-strip-types test/selftest.ts",
+    "export-check": "node --experimental-strip-types test/export-check.ts",
+    "smoke": "node test/browser-smoke.cjs http://127.0.0.1:5180/"
+  },
+  "dependencies": {
+    "pixi.js": "^8.23.0",
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.1",
+    "typescript": "~5.8.3",
+    "vite": "^7.1.0",
+    "vue-tsc": "^2.2.10"
+  }
+}
